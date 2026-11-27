@@ -10,7 +10,7 @@
  *  ③ 탐색기 우클릭 → 연결 프로그램 → 팝업 업로드 (File Handling) → 어느 요청에 올릴지 고르기
  */
 // 서버(Code.gs·Core.gs) 버전과 같아야 한다 — tests/version.test.js 가 검사
-var CLIENT_VERSION = '2026.11.28-7';
+var CLIENT_VERSION = '2026.11.28-8';
 var DRIVE_UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files';
 var PARALLEL = 3;
 var ALLOWED = /\.(jpe?g|png)$/i;
@@ -708,13 +708,7 @@ function completeTask() {
       p.nextLoaded = false; p.next = null; p.nextError = '';
       p.uploadedAny = false;
       doneStale = true; // 완료 탭은 다음에 열 때 새로 불러옴
-      // 텔레그램 완료 알림 결과도 함께 (실패해도 시트 기록은 끝난 상태)
-      var n = r.notify || {};
-      var quiet = !n.reason || n.reason === '알림 설정 없음' || n.reason === '알림 대상 키워드 아님'; // 원래 안 보내는 경우
-      var text = taskLabel(p.task) + ' 요청에 기록했습니다. 소요시간 ' + r.minutes + '분.' +
-        (n.sent ? ' 팀 텔레그램에 완료 알림을 보냈습니다.' : '');
-      if (n.sent || quiet) notice('ok', text);
-      else notice('err', text + ' 다만 텔레그램 알림은 보내지 못했습니다(' + n.reason + '). 팀에 직접 알려 주세요.');
+      notice('ok', taskLabel(p.task) + ' 요청에 기록했습니다. 소요시간 ' + r.minutes + '분.');
       renderPanel();
       load();
     })

@@ -191,9 +191,7 @@ async function handler(req, res) {
       plan.writes.forEach(w => { sheet[w.row - 1][w.col - 1] = String(w.value); });
       const check = CORE.verifyCompletion(before, sheet, key, folderUrl);
       if (!check.ok) return send(200, { error: '기록 후 확인에 실패했습니다: ' + check.wrongRows.join(', ') });
-      // 알림 결과 흉내: session.notify 로 바꿀 수 있음 (기본은 실제 서버의 테스트 환경처럼 '알림 설정 없음')
-      return send(200, { row: check.row, writtenRow: plan.row, folderUrl, minutes: plan.writes[2].value,
-        notify: session.notify || { sent: false, reason: '알림 설정 없음' }, message: CORE.completionMessage(plan.branch, plan.keyword, folderUrl) });
+      return send(200, { row: check.row, writtenRow: plan.row, folderUrl, minutes: plan.writes[2].value });
     } catch (e) {
       return send(200, { error: e.message });
     }

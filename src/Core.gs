@@ -10,7 +10,7 @@
  */
 var CORE = (function () {
   // 배포 버전 — Code.gs 의 CODE_VERSION, Index.html 의 CLIENT_VERSION 과 항상 같게 (tests/version.test.js 가 검사)
-  var VERSION = '2026.11.28-7';
+  var VERSION = '2026.11.28-8';
 
   var COUNTRY_BY_ACCOUNT = {
     drevers_jp: '일본',
@@ -229,29 +229,6 @@ var CORE = (function () {
     return { tasks: tasks, problems: problems, excluded: excluded, headerRow: header.rowIndex + 1 };
   }
 
-  // ───────────────────────── 텔레그램 완료 알림 ─────────────────────────
-  // 협업 시트에 붙은 기존 스크립트(condesign_tel.gs)는 사람이 Q열을 O로 바꿀 때만 동작한다 (onEdit 은 스크립트 기록에 반응하지 않음).
-  // 앱으로 완료 처리할 때도 팀이 같은 알림을 받도록, 기존과 **같은 조건 · 같은 문구**를 여기서 만든다.
-  var NOTIFY_KEYWORDS = ['평일', '첫방문', '월이벤트', '팝업', '오픈']; // 기존 스크립트 H_KEYWORDS 와 동일
-
-  function shouldNotify(keyword) {
-    var h = String(keyword || '');
-    return NOTIFY_KEYWORDS.some(function (k) { return h.indexOf(k) !== -1; });
-  }
-
-  /** F열(지점) 표시값에서 숫자·마침표 제거 + 공백 정리 → 기존 getFCleanedText_ 와 동일 */
-  function notifyBranchLine(branch) {
-    return String(branch || '').replace(/[0-9.]/g, '').trim().replace(/\s+/g, ' ');
-  }
-
-  /** "F줄\nH 작업이 완료되었습니다.\nURL" — 기존 onEditTelegram 의 Q열 완료 문구와 동일 */
-  function completionMessage(branch, keyword, url) {
-    var body = String(keyword || '').trim() + ' 작업이 완료되었습니다.';
-    var f = notifyBranchLine(branch);
-    var text = f ? f + '\n' + body : body;
-    return /^https?:\/\//i.test(url || '') ? text + '\n' + url : text;
-  }
-
   /** "2026. 11. 7" 등 → "2026-11-07" (문자열 비교로 날짜 순서를 맞추기 위함). 해석 불가면 '' */
   function dateKey(s) {
     var d = parseDate(s);
@@ -444,8 +421,6 @@ var CORE = (function () {
     var c = header.cols;
     return {
       row: t0.row,
-      branch: t0.branch,     // 완료 알림 문구용 (F열)
-      keyword: t0.keyword,   // 완료 알림 문구용 (H열)
       writes: [
         { row: t0.row, col: c.designFile + 1, value: folderUrl, label: '디자인파일' },
         { row: t0.row, col: c.done + 1, value: 'O', label: '작업완료' },
@@ -487,8 +462,6 @@ var CORE = (function () {
     VERSION: VERSION,
     EVENT_TYPES: EVENT_TYPES,
     buildCompletedList: buildCompletedList,
-    shouldNotify: shouldNotify,
-    completionMessage: completionMessage,
     dateKey: dateKey,
     purposeOf: purposeOf,
     eventTypeOf: eventTypeOf,
