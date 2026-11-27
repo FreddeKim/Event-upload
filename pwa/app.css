@@ -99,6 +99,11 @@ body.drawer-open main { padding-right: calc(var(--drawer) + 28px); }
 .fclear { border: 0; background: none; color: var(--rose); font: inherit; font-weight: 700; cursor: pointer; padding: 2px 4px; border-radius: 4px; }
 .fclear:hover { background: var(--rose-soft); }
 .list-note { margin: 10px 2px 0; font-size: 12.5px; color: var(--muted); }
+/* 디자이너 선택 */
+.designer-sel { height: 30px; padding: 0 30px 0 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface)
+                url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23786b7d' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 12px center;
+                -webkit-appearance: none; appearance: none; font-family: inherit; font-size: 13px; font-weight: 600; color: var(--ink); cursor: pointer; }
+.designer-sel:hover { border-color: #d9d0dd; }
 .shade.st { padding-left: 10px; }
 .shade.st-create { color: #3d548f; } .shade.st-ambiguous { color: var(--err); }
 .meta { margin-left: auto; color: var(--faint); font-size: 12px; }

@@ -3,7 +3,7 @@
  * 시트/드라이브 접근은 여기서만 하고, 해석 로직은 Core.gs 에 맡긴다.
  */
 // 배포 버전 — Core.gs 의 VERSION, Index.html 의 CLIENT_VERSION 과 항상 같게
-var CODE_VERSION = '2026.11.28-8';
+var CODE_VERSION = '2026.11.28-9';
 
 function doGet(e) {
   // PWA 연결 다리: 웹앱URL?bridge=1 — PWA 화면 안에 숨은 iframe 으로 뜬다
@@ -34,14 +34,30 @@ function apiWhoAmI() {
   };
 }
 
-/** 클라이언트: 내 미완료 팝업 요청 목록 */
-function apiGetTasks() {
-  var cfg = getConfig();
+/** 시트 탭 + 전체 값 */
+function readSheet_(cfg) {
   var sheet = SpreadsheetApp.openById(cfg.SHEET_ID).getSheetByName(cfg.SHEET_TAB);
   if (!sheet) throw new Error('시트 탭을 찾을 수 없습니다: ' + cfg.SHEET_TAB);
+  return { sheet: sheet, values: sheet.getDataRange().getDisplayValues() };
+}
 
-  var values = sheet.getDataRange().getDisplayValues();
-  var result = CORE.buildTaskList(values, cfg.DESIGNER_NAME);
+/**
+ * 누구의 요청을 볼지: 화면에서 고른 이름 → 로그인 계정 매칭표(스크립트 속성 DESIGNER_MAP, JSON) → 기본값(DESIGNER_NAME)
+ * 팀장님처럼 시트에 배정이 없는 사람도 다른 디자이너를 골라 볼 수 있게 한다.
+ */
+function designerFor_(cfg, values, requested) {
+  var map = {};
+  try { map = JSON.parse(cfg.DESIGNER_MAP || '{}'); } catch (e) { map = {}; }
+  Object.keys(map).forEach(function (k) { map[k.toLowerCase()] = map[k]; });
+  return CORE.resolveDesigner(values, requested || '', Session.getActiveUser().getEmail(), map, cfg.DESIGNER_NAME);
+}
+
+/** 클라이언트: 고른 디자이너(없으면 내 계정 기준)의 미완료 요청 목록 */
+function apiGetTasks(designer) {
+  var cfg = getConfig();
+  var values = readSheet_(cfg).values;
+  var who = designerFor_(cfg, values, designer);
+  var result = CORE.buildTaskList(values, who);
 
   // 2단계: 각 요청의 경로를 실제 드라이브와 대조 (같은 폴더는 한 번만 조회)
   var listChildren = makeFolderLister();
@@ -49,20 +65,20 @@ function apiGetTasks() {
     t.resolved = CORE.resolvePath(t, cfg.ROOT_FOLDER_ID, listChildren);
   });
   result.versions = { code: CODE_VERSION, core: CORE.VERSION || null };
-  result.designer = cfg.DESIGNER_NAME;
+  result.designer = who;
+  result.designers = CORE.listDesigners(values); // 디자이너 선택 목록
   result.sheetUrl = 'https://docs.google.com/spreadsheets/d/' + cfg.SHEET_ID + '/edit';
   result.loadedAt = Utilities.formatDate(new Date(), 'Asia/Seoul', 'HH:mm:ss');
   return result;
 }
 
 /** 클라이언트(완료 탭): 최근 days 일 안에 업로드일이 있는 내 완료 요청 */
-function apiGetCompleted(days) {
+function apiGetCompleted(days, designer) {
   var cfg = getConfig();
   days = Math.min(Math.max(parseInt(days, 10) || 30, 1), 3650);
-  var sheet = SpreadsheetApp.openById(cfg.SHEET_ID).getSheetByName(cfg.SHEET_TAB);
-  if (!sheet) throw new Error('시트 탭을 찾을 수 없습니다: ' + cfg.SHEET_TAB);
+  var values = readSheet_(cfg).values;
   var since = Utilities.formatDate(new Date(Date.now() - days * 86400000), 'Asia/Seoul', 'yyyy-MM-dd');
-  var r = CORE.buildCompletedList(sheet.getDataRange().getDisplayValues(), cfg.DESIGNER_NAME, since);
+  var r = CORE.buildCompletedList(values, designerFor_(cfg, values, designer), since);
   r.days = days;
   return r;
 }
@@ -70,10 +86,10 @@ function apiGetCompleted(days) {
 // ───────────────────────── 3단계: 업로드 ─────────────────────────
 
 /** 시트를 새로 읽어 key 에 해당하는 요청을 찾는다 (화면을 띄운 뒤 시트가 바뀌었을 수 있으므로) */
-function findTaskByKey_(key) {
+function findTaskByKey_(key, designer) {
   var cfg = getConfig();
-  var sheet = SpreadsheetApp.openById(cfg.SHEET_ID).getSheetByName(cfg.SHEET_TAB);
-  var list = CORE.buildTaskList(sheet.getDataRange().getDisplayValues(), cfg.DESIGNER_NAME);
+  var values = readSheet_(cfg).values;
+  var list = CORE.buildTaskList(values, designerFor_(cfg, values, designer));
   var t = list.tasks.filter(function (x) { return x.key === key; })[0];
   if (!t) throw new Error('요청을 찾을 수 없습니다. 이미 완료됐거나 시트 내용이 바뀌었을 수 있습니다 — 새로고침 해 주세요.');
   return { task: t, cfg: cfg };
@@ -100,8 +116,8 @@ function apiListFiles(folderId) {
  * 경로를 다시 확인하고 없는 폴더만 만든 뒤, 파일별 처리 계획과 업로드용 토큰을 돌려준다.
  * 잠금 안에서 재확인 → 생성하므로 두 번 눌러도 폴더가 중복되지 않는다.
  */
-function apiPrepareUpload(key, files) {
-  var found = findTaskByKey_(key);
+function apiPrepareUpload(key, files, designer) {
+  var found = findTaskByKey_(key, designer);
   var t = found.task, cfg = found.cfg;
 
   var lock = LockService.getScriptLock();
@@ -142,7 +158,7 @@ function apiPrepareUpload(key, files) {
  * 클라이언트: 업로드가 모두 끝난 뒤 [완료 처리].
  * 잠금 안에서 시트를 새로 읽어 행을 다시 찾고, N(폴더 URL)·Q(O)·R(분) 세 칸만 쓴다.
  */
-function apiComplete(key, folderId, minutes) {
+function apiComplete(key, folderId, minutes, designer) {
   var cfg = getConfig();
   var folderUrl = 'https://drive.google.com/drive/folders/' + DriveApp.getFolderById(folderId).getId();
 
@@ -151,7 +167,7 @@ function apiComplete(key, folderId, minutes) {
   try {
     var sheet = SpreadsheetApp.openById(cfg.SHEET_ID).getSheetByName(cfg.SHEET_TAB);
     var values = sheet.getDataRange().getDisplayValues();
-    var plan = CORE.planCompletion(values, key, cfg.DESIGNER_NAME, folderUrl, minutes);
+    var plan = CORE.planCompletion(values, key, designerFor_(cfg, values, designer), folderUrl, minutes);
     plan.writes.forEach(function (w) { sheet.getRange(w.row, w.col).setValue(w.value); });
     SpreadsheetApp.flush();
 

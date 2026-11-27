@@ -32,11 +32,12 @@ const sheet = WEEK ? weekSheetValues() : sheetValues();
 const drive = makeDrive(WEEK ? WEEK_TREE : TREE);
 const files = {}; // folderId → [{id, name}]
 
-function tasks() {
-  const data = CORE.buildTaskList(sheet, DESIGNER);
+function tasks(designer) {
+  const who = CORE.resolveDesigner(sheet, designer || '', '', {}, DESIGNER);
+  const data = CORE.buildTaskList(sheet, who);
   data.tasks.forEach(t => { t.resolved = CORE.resolvePath(t, drive.rootId, drive.listChildren); });
   return Object.assign(data, {
-    designer: DESIGNER, sheetUrl: '#', loadedAt: new Date().toTimeString().slice(0, 8),
+    designer: who, designers: CORE.listDesigners(sheet), sheetUrl: '#', loadedAt: new Date().toTimeString().slice(0, 8),
     versions: OLD_SERVER ? { code: '2026.11.20-1', core: null } : { code: CODE_VERSION, core: CORE.VERSION },
   });
 }
@@ -62,12 +63,12 @@ Object.defineProperty(google.script, 'run', { get: function () {
   var r = {
     withSuccessHandler: function (f) { ok = f; return r; },
     withFailureHandler: function (f) { fail = f; return r; },
-    apiGetTasks: function () { api('GET', '/api/tasks'); },
+    apiGetTasks: function (d) { api('GET', '/api/tasks?designer=' + encodeURIComponent(d || '')); },
     apiWhoAmI: function () { api('GET', '/api/whoami'); },
-    apiGetCompleted: function (days) { api('GET', '/api/completed?days=' + (days || 30)); },
+    apiGetCompleted: function (days, d) { api('GET', '/api/completed?days=' + (days || 30) + '&designer=' + encodeURIComponent(d || '')); },
     apiListFiles: function (id) { api('GET', '/api/files?id=' + encodeURIComponent(id || '')); },
-    apiPrepareUpload: function (key, metas) { api('POST', '/api/prepare', { key: key, metas: metas }); },
-    apiComplete: function (key, folderId, minutes) { api('POST', '/api/complete', { key: key, folderId: folderId, minutes: minutes }); }
+    apiPrepareUpload: function (key, metas, d) { api('POST', '/api/prepare', { key: key, metas: metas, designer: d }); },
+    apiComplete: function (key, folderId, minutes, d) { api('POST', '/api/complete', { key: key, folderId: folderId, minutes: minutes, designer: d }); }
   };
   return r;
 }});
@@ -151,19 +152,23 @@ async function handler(req, res) {
   if (req.method === 'GET' && url.pathname === '/sheet') return send(200, sheet.slice(10));
 
   // ── Code.gs 대역 (Apps Script 왕복 지연 흉내) ──
-  if (req.method === 'GET' && url.pathname === '/api/tasks') { await delay(200); return send(200, tasks()); }
+  if (req.method === 'GET' && url.pathname === '/api/tasks') {
+    await delay(200);
+    try { return send(200, tasks(url.searchParams.get('designer'))); } catch (e) { return send(200, { error: e.message }); }
+  }
   if (req.method === 'GET' && url.pathname === '/api/completed') {
     await delay(200);
     const days = Math.max(1, +url.searchParams.get('days') || 30);
     const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
-    return send(200, Object.assign(CORE.buildCompletedList(sheet, DESIGNER, since), { days }));
+    const who = CORE.resolveDesigner(sheet, url.searchParams.get('designer') || '', '', {}, DESIGNER);
+    return send(200, Object.assign(CORE.buildCompletedList(sheet, who, since), { days }));
   }
   if (req.method === 'GET' && url.pathname === '/api/files') { await delay(100); return send(200, files[url.searchParams.get('id')] || []); }
 
   if (req.method === 'POST' && url.pathname === '/api/prepare') {
-    const { key, metas } = await json();
+    const { key, metas, designer } = await json();
     await delay(300);
-    const t = tasks().tasks.find(x => x.key === key);
+    const t = tasks(designer).tasks.find(x => x.key === key);
     if (!t) return send(200, { error: '요청을 찾을 수 없습니다. 이미 완료됐거나 시트 내용이 바뀌었을 수 있습니다 — 새로고침 해 주세요.' });
     const r = CORE.resolvePath(t, drive.rootId, drive.listChildren);
     if (r.status === 'ambiguous') return send(200, { error: '중복 폴더가 있어 업로드할 수 없습니다' });
@@ -182,12 +187,12 @@ async function handler(req, res) {
 
   // 실제 apiComplete 와 같은 순서: planCompletion → 기입 → verifyCompletion
   if (req.method === 'POST' && url.pathname === '/api/complete') {
-    const { key, folderId, minutes } = await json();
+    const { key, folderId, minutes, designer } = await json();
     await delay(300);
     const folderUrl = 'https://drive.google.com/drive/folders/' + folderId;
     try {
       const before = sheet.map(row => [...row]);
-      const plan = CORE.planCompletion(sheet, key, DESIGNER, folderUrl, minutes);
+      const plan = CORE.planCompletion(sheet, key, CORE.resolveDesigner(sheet, designer || '', '', {}, DESIGNER), folderUrl, minutes);
       plan.writes.forEach(w => { sheet[w.row - 1][w.col - 1] = String(w.value); });
       const check = CORE.verifyCompletion(before, sheet, key, folderUrl);
       if (!check.ok) return send(200, { error: '기록 후 확인에 실패했습니다: ' + check.wrongRows.join(', ') });

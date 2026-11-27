@@ -11,7 +11,9 @@ var CONFIG_DEFAULTS = {
   ROOT_FOLDER_ID: '1oVAM-dH4_1XGFf04nq9MpJ1hy3JhQpPf',       // 테스트 '해외 디자인'
   DESIGNER_NAME: '김준우',
   // 연결 다리(Bridge.html)가 응답할 PWA 주소. 쉼표로 여러 개. 실험은 로컬, 이후 실제 PWA 주소 추가
-  PWA_ORIGINS: 'http://localhost:8770,https://freddekim.github.io'
+  PWA_ORIGINS: 'http://localhost:8770,https://freddekim.github.io',
+  // 로그인 계정 → 시트 P열 디자이너 이름 (JSON). 예: {"a@daplan.com":"김준우"}. 없으면 DESIGNER_NAME 으로 시작하고 화면에서 바꿀 수 있음
+  DESIGNER_MAP: ''
 };
 
 function getConfig() {

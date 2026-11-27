@@ -10,13 +10,18 @@
  *  ③ 탐색기 우클릭 → 연결 프로그램 → 팝업 업로드 (File Handling) → 어느 요청에 올릴지 고르기
  */
 // 서버(Code.gs·Core.gs) 버전과 같아야 한다 — tests/version.test.js 가 검사
-var CLIENT_VERSION = '2026.11.28-8';
+var CLIENT_VERSION = '2026.11.28-9';
 var DRIVE_UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files';
 var PARALLEL = 3;
 var ALLOWED = /\.(jpe?g|png)$/i;
 var COUNTRY_ORDER = ['일본', '중국', '태국', '대만', '영어'];
 var SHADE = { '일본': 'var(--sh-jp)', '중국': 'var(--sh-cn)', '태국': 'var(--sh-th)', '대만': 'var(--sh-tw)', '영어': 'var(--sh-en)' };
 var LOCAL_ORIGIN = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/;
+// 팀원이 링크만 받아 바로 쓰도록 웹앱 주소를 기본값으로 둔다 (회사 계정 로그인이 있어야만 열리므로 주소가 공개돼도 안전).
+// 연결 설정에서 다른 주소로 바꾸면 그 주소가 우선한다.
+var DEFAULT_EXEC_URL = 'https://script.google.com/a/macros/daplan.com/s/AKfycbwCUJFOFNNDq1FGXGhw1nEXbLAhQ8TAxG0NSgMI0FOeM5fAafbUQPtwCJVLP-shDTJC/exec';
+// 누구의 요청을 볼지 (빈 값 = 서버가 내 계정 기준으로 정함). 팀장님처럼 배정이 없는 사람은 화면에서 고른다
+var chosenDesigner = '';
 
 // ───────────────────────── 공통 ─────────────────────────
 function $(id) { return document.getElementById(id); }
@@ -48,7 +53,7 @@ function call(fn) {
 }
 
 function connect() {
-  var url = store('execUrl');
+  var url = store('execUrl') || DEFAULT_EXEC_URL;
   if (!url) return showSetup();
   setState('회사 계정으로 연결하는 중…');
   if (bridge && bridge.frame) bridge.frame.remove();
@@ -130,7 +135,7 @@ function showSetup(error) {
   $('lead').innerHTML = '';
   $('problems').hidden = true;
   var input = el('input', { type: 'url', id: 'execInput', placeholder: 'https://script.google.com/a/macros/…/exec' });
-  input.value = store('execUrl');
+  input.value = store('execUrl') || DEFAULT_EXEC_URL;
   var btn = el('button', { cls: 'btn primary', type: 'button', text: '연결' });
   btn.addEventListener('click', function () {
     var v = input.value.trim();
@@ -173,7 +178,7 @@ function setState(msg, isError) {
 function load() {
   $('refresh').disabled = true;
   if (!current) setState('협업 시트와 드라이브 폴더를 확인하는 중…');
-  return call('apiGetTasks')
+  return call('apiGetTasks', chosenDesigner)
     .then(function (r) {
       $('refresh').disabled = false; current = r; render(r);
       if (panel && panel.completed) pickNext();
@@ -284,6 +289,31 @@ function filterRows(tasks) {
   return box.children.length ? box : null;
 }
 
+/**
+ * 디자이너 선택: 시트 P열에 있는 이름 중에서. 바꾸면 할 일·완료 목록이 그 사람 기준으로 바뀐다.
+ * (업로드·완료 처리도 고른 디자이너의 요청에 대해서만 — 서버가 시트에 있는 이름인지 다시 확인)
+ */
+function designerPicker(r) {
+  var names = (r.designers || []).slice();
+  if (names.indexOf(r.designer) < 0) names.unshift(r.designer);
+  var sel = el('select', { cls: 'designer-sel', 'aria-label': '디자이너 선택', title: '누구의 요청을 볼지 고르기' });
+  names.forEach(function (n) {
+    var o = el('option', { value: n, text: n + ' 디자이너' });
+    if (n === r.designer) o.selected = true;
+    sel.appendChild(o);
+  });
+  sel.addEventListener('change', function () {
+    if (panel && panel.busy) { sel.value = r.designer; return; }
+    closePanel();
+    chosenDesigner = sel.value;
+    store('designer', chosenDesigner);
+    current = null; doneData = null; doneStale = true;
+    $('doneCount').textContent = '';
+    load();
+  });
+  return sel;
+}
+
 function render(r) {
   renderVersion(r.versions);
   $('who').textContent = r.designer + ' 디자이너';
@@ -298,7 +328,7 @@ function render(r) {
   var h1 = el('h1');
   h1.appendChild(document.createTextNode(r.tasks.length ? '남은 요청 ' : '남은 요청이 없습니다'));
   if (r.tasks.length) { h1.appendChild(el('b', { text: String(r.tasks.length) })); h1.appendChild(document.createTextNode('건')); }
-  var head = el('div', { cls: 'lead' }, [h1,
+  var head = el('div', { cls: 'lead' }, [h1, designerPicker(r),
     el('span', { cls: 'meta', text: '제외: 완료 ' + ex.done + ', 홈페이지 ' + ex.homepage + ', 다른 디자이너 ' + ex.otherDesigner + ' (' + r.loadedAt + ' 기준)' })]);
   var lead = $('lead');
   lead.innerHTML = '';
@@ -369,7 +399,7 @@ function fmtMinutes(m) {
 
 function loadDone() {
   $('refresh').disabled = true;
-  return call('apiGetCompleted', doneDays)
+  return call('apiGetCompleted', doneDays, chosenDesigner)
     .then(function (d) {
       $('refresh').disabled = false;
       doneData = d; doneStale = false;
@@ -392,7 +422,7 @@ function renderDone(d) {
   var lead = $('lead');
   lead.innerHTML = '';
   lead.appendChild(el('div', { cls: 'lead' }, [h1,
-    el('span', { cls: 'meta', text: '업로드일 ' + (d.since || '') + ' 이후 · 소요시간 합계 ' + fmtMinutes(mins) + (filterCount() ? ' (필터 기준)' : '') })]));
+    el('span', { cls: 'meta', text: (current ? current.designer + ' 디자이너 · ' : '') + '업로드일 ' + (d.since || '') + ' 이후 · 소요시간 합계 ' + fmtMinutes(mins) + (filterCount() ? ' (필터 기준)' : '') })]));
   var fbox = filterCard(d.items, shown.length);
   if (fbox) lead.appendChild(fbox);
 
@@ -700,7 +730,7 @@ function completeTask() {
   if ($('btnComplete').disabled) return;
   p.busy = true; p.completing = true;
   renderPanel();
-  call('apiComplete', p.task.key, p.targetId, $('minutes').value.trim())
+  call('apiComplete', p.task.key, p.targetId, $('minutes').value.trim(), chosenDesigner)
     .then(function (r) {
       p.busy = false; p.completing = false;
       p.completed = true;
@@ -729,7 +759,7 @@ function startUpload() {
   renderPanel();
 
   var metas = todo.map(function (it) { return { name: it.file.name, size: it.file.size }; });
-  call('apiPrepareUpload', p.task.key, metas).then(function (prep) {
+  call('apiPrepareUpload', p.task.key, metas, chosenDesigner).then(function (prep) {
     prep.plans.forEach(function (plan, i) {
       var it = todo[i];
       it.action = plan.action; it.fileId = plan.fileId; it.reason = plan.reason || '';
@@ -907,4 +937,5 @@ $('fileInput').addEventListener('change', function () { addFiles(this.files); th
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 $('ver').textContent = 'v' + CLIENT_VERSION;
+chosenDesigner = store('designer'); // 이 PC에서 마지막으로 고른 디자이너
 connect();

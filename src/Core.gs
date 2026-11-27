@@ -10,7 +10,7 @@
  */
 var CORE = (function () {
   // 배포 버전 — Code.gs 의 CODE_VERSION, Index.html 의 CLIENT_VERSION 과 항상 같게 (tests/version.test.js 가 검사)
-  var VERSION = '2026.11.28-8';
+  var VERSION = '2026.11.28-9';
 
   var COUNTRY_BY_ACCOUNT = {
     drevers_jp: '일본',
@@ -227,6 +227,34 @@ var CORE = (function () {
       return a.uploadDate < b.uploadDate ? -1 : a.uploadDate > b.uploadDate ? 1 : a.row - b.row;
     });
     return { tasks: tasks, problems: problems, excluded: excluded, headerRow: header.rowIndex + 1 };
+  }
+
+  /**
+   * 시트 P열에 등장하는 디자이너 이름 (요청이 많은 순). 디자이너 선택 목록 + 요청 이름 검증용.
+   */
+  function listDesigners(values) {
+    var header = findHeader(values), count = {};
+    for (var r = header.rowIndex + 1; r < values.length; r++) {
+      var name = String(values[r][header.cols.designer] || '').trim();
+      if (name) count[name] = (count[name] || 0) + 1;
+    }
+    return Object.keys(count).sort(function (a, b) { return (count[b] - count[a]) || a.localeCompare(b, 'ko'); });
+  }
+
+  /**
+   * 어떤 디자이너의 요청을 보여줄지 결정.
+   *  1) 화면에서 고른 이름(requested) — 시트에 있는 이름이어야 함
+   *  2) 로그인 계정 → 이름 매칭표(map: { "a@daplan.com": "김준우" })
+   *  3) 기본값(fallback)
+   */
+  function resolveDesigner(values, requested, email, map, fallback) {
+    var names = listDesigners(values);
+    if (requested) {
+      if (names.indexOf(requested) < 0 && requested !== fallback) throw new Error('시트에 없는 디자이너입니다: ' + requested);
+      return requested;
+    }
+    var mapped = map && email ? map[String(email).toLowerCase()] : null;
+    return mapped || fallback;
   }
 
   /** "2026. 11. 7" 등 → "2026-11-07" (문자열 비교로 날짜 순서를 맞추기 위함). 해석 불가면 '' */
@@ -462,6 +490,8 @@ var CORE = (function () {
     VERSION: VERSION,
     EVENT_TYPES: EVENT_TYPES,
     buildCompletedList: buildCompletedList,
+    listDesigners: listDesigners,
+    resolveDesigner: resolveDesigner,
     dateKey: dateKey,
     purposeOf: purposeOf,
     eventTypeOf: eventTypeOf,
