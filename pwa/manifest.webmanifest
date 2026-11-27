@@ -1,0 +1,23 @@
+{
+  "name": "이벤트 업로드",
+  "short_name": "이벤트 업로드",
+  "description": "해외 SNS 이벤트(팝업·상시) 드라이브 업로드와 협업 시트 완료 처리",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f7f5f8",
+  "theme_color": "#f7f5f8",
+  "lang": "ko",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ],
+  "file_handlers": [
+    {
+      "action": "./",
+      "accept": { "image/jpeg": [".jpg", ".jpeg"], "image/png": [".png"] }
+    }
+  ],
+  "launch_handler": { "client_mode": "focus-existing" }
+}

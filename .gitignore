@@ -1,0 +1,9 @@
+.playwright-mcp/
+.omc/
+preview.html
+node_modules/
+tests/sample-images/
+
+# clasp: 로그인 토큰(절대 올리지 않음)과 로컬 프로젝트 연결 정보 — GitHub Actions 에서는 비밀값으로 만든다
+.clasprc.json
+.clasp.json

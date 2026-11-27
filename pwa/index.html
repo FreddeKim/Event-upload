@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>이벤트 업로드</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#f7f5f8">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/sun-typeface/SUIT@2/fonts/variable/woff2/SUIT-Variable.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-in">
+    <div class="brand"><img src="icon-192.png" alt="">이벤트 업로드</div>
+    <span class="spacer"></span>
+    <span class="who" id="who"></span>
+    <span class="ver" id="ver"></span>
+    <a class="btn ghost" id="sheetLink" href="#" target="_blank" rel="noopener" hidden>협업 시트 열기</a>
+    <button class="btn" id="refresh" type="button" disabled>새로고침</button>
+    <div class="acct-wrap">
+      <button class="acct" id="acct" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="acctMenu">
+        <i class="dot" id="acctDot"></i><span class="acct-name" id="acctName">연결 중</span>
+      </button>
+      <div class="menu" id="acctMenu" hidden>
+        <div class="menu-head">
+          <b id="menuEmail">확인 중…</b>
+          <span id="menuState"></span>
+        </div>
+        <button type="button" id="menuCheck">로그인 상태 다시 확인</button>
+        <a id="menuGoogle" href="https://accounts.google.com/AccountChooser" target="_blank" rel="noopener">구글 계정 전환 · 로그아웃</a>
+        <button type="button" id="settings">서버 연결 설정</button>
+      </div>
+    </div>
+  </div>
+  <nav class="tabs" role="tablist">
+    <button class="tab" role="tab" aria-selected="true" type="button">이벤트 업로드</button>
+  </nav>
+</header>
+
+<main>
+  <div class="wrap">
+    <div id="authBar"></div>
+    <div id="verWarn"></div>
+    <div id="pickBar"></div>
+    <div id="lead"></div>
+    <div id="list"><div class="state">회사 계정으로 연결하는 중…</div></div>
+    <section class="problems" id="problems" hidden>
+      <h2>경로를 계산할 수 없는 요청</h2>
+      <div id="problemList"></div>
+    </section>
+  </div>
+</main>
+
+<aside class="drawer" id="drawer" hidden aria-labelledby="dlgTitle">
+  <header class="d-head">
+    <span class="chip" id="dlgBadge"></span>
+    <div>
+      <h2 id="dlgTitle"></h2>
+      <div class="kw" id="dlgKw"></div>
+    </div>
+    <button class="x" id="dlgClose" type="button" aria-label="닫기">×</button>
+  </header>
+  <div class="d-body">
+    <div id="dlgPath"></div>
+    <div id="dlgNotice"></div>
+    <label class="drop" id="drop">
+      <input type="file" id="fileInput" accept=".jpg,.jpeg,.png,image/jpeg,image/png" multiple hidden>
+      이미지를 끌어다 놓거나 <b>클릭해서 선택</b>
+      <small>JPG · PNG · 여러 장 한 번에</small>
+    </label>
+    <ul class="files" id="files"></ul>
+    <section class="complete" id="complete" hidden>
+      <div class="complete-title" id="completeTitle">시트에 완료 처리</div>
+      <div class="complete-row">
+        <label for="minutes">작업 소요시간<input type="number" id="minutes" min="1" step="1" inputmode="numeric" placeholder="15">분</label>
+        <span class="hint" id="completeHint"></span>
+        <button type="button" class="btn primary" id="btnComplete" disabled>완료 처리</button>
+      </div>
+      <div class="next-row" id="nextRow" hidden>
+        <span class="hint" id="nextHint"></span>
+        <button type="button" class="btn primary" id="btnNext" disabled>다음 요청 열기</button>
+      </div>
+    </section>
+  </div>
+  <footer class="d-foot">
+    <span class="info" id="dlgInfo"></span>
+    <button type="button" class="btn" id="dlgCancel">닫기</button>
+    <button type="button" class="btn primary" id="dlgUpload" disabled>업로드</button>
+  </footer>
+</aside>
+
+<script src="bridge-client.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"></head>
+<body>
+<!--
+  Bridge.html — PWA 화면과 Apps Script 를 잇는 "연결 다리" (웹앱URL?bridge=1 로 열림)
+
+  PWA(내 주소) 안에 이 페이지가 보이지 않는 iframe 으로 뜬다.
+  - 이 페이지는 브라우저에 로그인된 회사 계정으로 열리므로 웹앱 접근 설정(나만 / 동안기획만)이 그대로 적용된다.
+  - 열리면 MessageChannel 을 만들어 한쪽 포트를 "허용된 PWA 주소"에만 보낸다 (postMessage targetOrigin).
+    다른 사이트가 이 페이지를 띄워도 포트를 받지 못하므로 서버 함수를 부를 수 없다.
+  - PWA 는 포트로 {id, fn, args} 를 보내고, 여기서 google.script.run 으로 실행해 결과를 돌려준다.
+-->
+<script>
+  var ALLOWED_ORIGINS = <?!= JSON.stringify(origins) ?>;
+  var SERVER_VERSION = <?!= JSON.stringify(version) ?>;
+  // PWA 에서 부를 수 있는 서버 함수 (명시한 것만)
+  var CALLABLE = ['apiWhoAmI', 'apiGetTasks', 'apiListFiles', 'apiPrepareUpload', 'apiComplete'];
+
+  function serve(port) {
+    port.onmessage = function (e) {
+      var m = e.data || {};
+      var reply = function (ok, payload) { port.postMessage({ id: m.id, ok: ok, result: ok ? payload : undefined, error: ok ? undefined : payload }); };
+      if (CALLABLE.indexOf(m.fn) < 0) return reply(false, '허용되지 않은 기능: ' + m.fn);
+      var runner = google.script.run
+        .withSuccessHandler(function (r) { reply(true, r); })
+        .withFailureHandler(function (err) { reply(false, (err && err.message) || String(err)); });
+      if (typeof runner[m.fn] !== 'function') return reply(false, '서버에 ' + m.fn + ' 기능이 없습니다 (Code.gs 버전 확인)');
+      runner[m.fn].apply(runner, m.args || []);
+    };
+  }
+
+  // 허용된 주소마다 포트를 따로 만들어 보낸다. 최상위 창의 주소가 targetOrigin 과 다르면 브라우저가 전달하지 않는다.
+  ALLOWED_ORIGINS.forEach(function (origin) {
+    var ch = new MessageChannel();
+    serve(ch.port1);
+    try {
+      window.top.postMessage({ type: 'popup-bridge-ready', version: SERVER_VERSION }, origin, [ch.port2]);
+    } catch (e) { /* 주소 형식 오류 등은 무시 — 다른 주소 시도 */ }
+  });
+</script>
+</body>
+</html>

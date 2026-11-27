@@ -1,0 +1,705 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #fff; --line: #e3e6ea; --text: #1d2229; --muted: #6b7380;
+    --accent: #1a73e8; --warn-bg: #fff6e5; --warn: #9a5b00; --err: #c5221f; --ok: #188038;
+    --jp: #d93025; --cn: #e37400; --th: #188038; --tw: #1967d2; --en: #7b1fa2;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.5 system-ui, -apple-system, "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; }
+  header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 12px;
+           padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header h1 { margin: 0; font-size: 16px; font-weight: 700; }
+  header .who { color: var(--muted); font-size: 13px; }
+  header .spacer { flex: 1; }
+  header a { color: var(--accent); font-size: 13px; text-decoration: none; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--panel); border-radius: 6px;
+           padding: 6px 12px; cursor: pointer; }
+  button:hover { background: #f1f3f4; }
+  button:disabled { opacity: .5; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.primary:hover { background: #1765cc; }
+  main { max-width: 1200px; margin: 0 auto; padding: 16px 20px 40px; }
+  .summary { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; align-items: center; }
+  .chip { border: 1px solid var(--line); background: var(--panel); border-radius: 999px; padding: 3px 10px; font-size: 13px; }
+  .chip b { margin-left: 4px; }
+  .meta { color: var(--muted); font-size: 12px; margin-left: auto; }
+  table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  th, td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
+  th { background: #fafbfc; font-size: 12px; color: var(--muted); font-weight: 600; white-space: nowrap; }
+  tr:last-child td { border-bottom: 0; }
+  tbody tr { cursor: pointer; }
+  tbody tr:hover { background: #f8fafd; }
+  td.num { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .badge { display: inline-block; min-width: 40px; text-align: center; padding: 1px 8px; border-radius: 4px;
+           color: #fff; font-size: 12px; font-weight: 600; }
+  .c-일본 { background: var(--jp); } .c-중국 { background: var(--cn); } .c-태국 { background: var(--th); }
+  .c-대만 { background: var(--tw); } .c-영어 { background: var(--en); }
+  .purpose { font-size: 12px; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--line); white-space: nowrap; }
+  .purpose.print { border-color: #a8c7fa; background: #e8f0fe; color: #174ea6; }
+  .path { font-size: 12px; color: var(--muted); line-height: 1.7; }
+  .path .sep { margin: 0 4px; color: #b0b6bf; }
+  .seg-new { color: var(--ok); font-weight: 600; }
+  .seg-ambiguous { color: var(--err); font-weight: 600; text-decoration: underline dotted; cursor: help; }
+  .seg-unknown { color: #b0b6bf; }
+  .path a { color: var(--accent); text-decoration: none; margin-left: 6px; white-space: nowrap; }
+  .status { font-size: 12px; font-weight: 600; white-space: nowrap; padding: 2px 8px; border-radius: 4px; }
+  .st-ready { color: #0d652d; background: #e6f4ea; }
+  .st-create { color: #174ea6; background: #e8f0fe; }
+  .st-ambiguous { color: var(--err); background: #fce8e6; }
+  .chip.st-ready, .chip.st-create, .chip.st-ambiguous { border-color: transparent; }
+  .nowrap { white-space: nowrap; }
+  section.problems { margin-top: 20px; }
+  section.problems h2 { font-size: 14px; margin: 0 0 8px; color: var(--warn); }
+  .problem { background: var(--warn-bg); border: 1px solid #f5d08a; border-radius: 6px; padding: 8px 12px; margin-bottom: 6px; font-size: 13px; }
+  .problem .why { color: var(--warn); }
+  .state { padding: 40px; text-align: center; color: var(--muted); background: var(--panel); border: 1px dashed var(--line); border-radius: 8px; }
+  .state.error { color: var(--err); border-color: #f4b6b4; }
+
+  /* 업로드 패널 */
+  .overlay { position: fixed; inset: 0; z-index: 10; background: rgba(32, 33, 36, .45);
+             display: flex; align-items: flex-start; justify-content: center; padding: 40px 16px; overflow-y: auto; }
+  .overlay[hidden] { display: none; }
+  .dialog { width: 100%; max-width: 760px; background: var(--panel); border-radius: 10px; box-shadow: 0 12px 40px rgba(0,0,0,.25); }
+  .dialog-head { display: flex; align-items: center; gap: 8px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+  .dialog-head h2 { margin: 0; font-size: 15px; flex: 1; }
+  .dialog-head .x { border: 0; font-size: 18px; line-height: 1; padding: 4px 8px; }
+  .dialog-body { padding: 16px 18px; }
+  .dialog-body .path { margin: 0 0 12px; padding: 8px 10px; background: #fafbfc; border-radius: 6px; }
+  .notice { font-size: 13px; padding: 8px 10px; border-radius: 6px; margin-bottom: 12px; }
+  .notice.err { color: var(--err); background: #fce8e6; }
+  .notice.info { color: #174ea6; background: #e8f0fe; }
+  .notice.ok { color: #0d652d; background: #e6f4ea; }
+  .notice a { color: inherit; font-weight: 600; }
+  .drop { display: block; border: 2px dashed #c4c9d0; border-radius: 8px; padding: 28px 16px; text-align: center; color: var(--muted);
+          cursor: pointer; transition: background .1s, border-color .1s; }
+  .drop:hover, .drop.over { border-color: var(--accent); background: #f4f8fe; color: var(--accent); }
+  .drop b { color: var(--text); }
+  .drop.disabled { pointer-events: none; opacity: .5; }
+  .files { margin: 12px 0 0; padding: 0; list-style: none; max-height: 340px; overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; }
+  .files:empty { display: none; }
+  .files li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto 150px 20px; gap: 10px; align-items: center;
+              padding: 6px 10px; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .files li:last-child { border-bottom: 0; }
+  .files .fname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .files .fsize { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .tag { font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 4px; white-space: nowrap; }
+  .tag.create { color: #0d652d; background: #e6f4ea; }
+  .tag.overwrite { color: #9a5b00; background: #fff6e5; }
+  .tag.reject { color: var(--err); background: #fce8e6; }
+  .fstate { text-align: right; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fstate.done { color: var(--ok); font-weight: 600; }
+  .fstate.error { color: var(--err); }
+  .bar { height: 4px; background: #e8eaed; border-radius: 2px; overflow: hidden; margin-top: 3px; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .15s; }
+  .files li .rm { border: 0; padding: 0 4px; color: var(--muted); }
+  .complete { margin-top: 14px; padding: 12px 14px; border: 1px solid #b7dfc3; background: #f3faf5; border-radius: 8px; }
+  .complete[hidden] { display: none; }
+  .complete.locked { border-color: var(--line); background: #fafbfc; }
+  .complete-title { font-weight: 700; font-size: 13px; margin-bottom: 8px; color: #0d652d; }
+  .complete.locked .complete-title { color: var(--muted); }
+  .complete-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .complete-row label { font-size: 13px; white-space: nowrap; }
+  .complete-row input { width: 80px; font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; margin: 0 4px; }
+  .complete-row .hint { flex: 1; min-width: 180px; font-size: 12px; color: var(--muted); }
+  .next-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding-top: 10px; border-top: 1px solid #b7dfc3; }
+  .next-row[hidden] { display: none; }
+  .next-row .hint { flex: 1; font-size: 12px; color: var(--muted); }
+  header .ver { color: #b0b6bf; font-size: 11px; font-variant-numeric: tabular-nums; }
+  .verwarn { background: var(--warn-bg); border: 1px solid #f5d08a; color: var(--warn); border-radius: 6px;
+             padding: 10px 12px; margin-bottom: 12px; font-size: 13px; }
+  .verwarn b { color: var(--text); }
+  .dialog-foot { display: flex; align-items: center; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--line); }
+  .dialog-foot .info { flex: 1; color: var(--muted); font-size: 13px; }
+
+  @media (max-width: 720px) {
+    .hide-sm { display: none; }
+    header { flex-wrap: wrap; }
+    .overlay { padding: 0; }
+    .dialog { border-radius: 0; min-height: 100vh; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>이벤트 업로드</h1>
+  <span class="who" id="who"></span>
+  <span class="ver" id="ver"></span>
+  <span class="spacer"></span>
+  <a id="sheetLink" href="#" target="_blank" rel="noopener" hidden>협업 시트 열기 ↗</a>
+  <button id="refresh" type="button">새로고침</button>
+</header>
+
+<main>
+  <div id="verWarn"></div>
+  <div class="summary" id="summary"></div>
+  <div id="list"><div class="state">불러오는 중…</div></div>
+  <section class="problems" id="problems" hidden>
+    <h2>확인 필요 (경로를 계산할 수 없는 요청)</h2>
+    <div id="problemList"></div>
+  </section>
+</main>
+
+<div class="overlay" id="overlay" hidden>
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlgTitle">
+    <div class="dialog-head">
+      <span id="dlgBadge"></span>
+      <h2 id="dlgTitle"></h2>
+      <button class="x" id="dlgClose" type="button" aria-label="닫기">×</button>
+    </div>
+    <div class="dialog-body">
+      <div id="dlgPath"></div>
+      <div id="dlgNotice"></div>
+      <label class="drop" id="drop">
+        <input type="file" id="fileInput" accept=".jpg,.jpeg,.png,image/jpeg,image/png" multiple hidden>
+        이미지를 여기로 끌어다 놓거나 <b>클릭해서 선택</b> · JPG/PNG · 여러 장 가능
+      </label>
+      <ul class="files" id="files"></ul>
+      <div class="complete" id="complete" hidden>
+        <div class="complete-title" id="completeTitle">시트에 완료 처리</div>
+        <div class="complete-row">
+          <label for="minutes">작업 소요시간<input type="number" id="minutes" min="1" step="1" inputmode="numeric" placeholder="예: 15">분</label>
+          <span class="hint" id="completeHint"></span>
+          <button type="button" class="primary" id="btnComplete" disabled>완료 처리</button>
+        </div>
+        <div class="next-row" id="nextRow" hidden>
+          <span class="hint" id="nextHint"></span>
+          <button type="button" class="primary" id="btnNext" disabled>다음 요청 →</button>
+        </div>
+      </div>
+    </div>
+    <div class="dialog-foot">
+      <span class="info" id="dlgInfo"></span>
+      <button type="button" id="dlgCancel">닫기</button>
+      <button type="button" class="primary" id="dlgUpload" disabled>업로드</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  // 배포 버전 — Code.gs 의 CODE_VERSION, Core.gs 의 VERSION 과 항상 같게
+  var CLIENT_VERSION = '2026.11.28-4';
+  var COUNTRY_ORDER = ['일본', '중국', '태국', '대만', '영어'];
+  var DRIVE_UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files';
+  var PARALLEL = 3;
+  var ALLOWED = /\.(jpe?g|png)$/i;
+
+  // ───────────────────────── 공통 ─────────────────────────
+  function el(tag, props, children) {
+    var n = document.createElement(tag);
+    if (props) Object.keys(props).forEach(function (k) {
+      if (k === 'text') n.textContent = props[k];
+      else if (k === 'cls') n.className = props[k];
+      else n.setAttribute(k, props[k]);
+    });
+    (children || []).forEach(function (c) { if (c) n.appendChild(c); });
+    return n;
+  }
+  function call(fn) {
+    var args = Array.prototype.slice.call(arguments, 1);
+    return new Promise(function (resolve, reject) {
+      var runner = google.script.run.withSuccessHandler(resolve).withFailureHandler(reject);
+      if (typeof runner[fn] !== 'function') {
+        // 화면(Index.html)만 새 버전이고 서버(Code.gs)가 옛 버전일 때
+        return reject(new Error('서버에 ' + fn + ' 기능이 없습니다. Code.gs·Core.gs를 최신으로 붙여넣고 새 버전으로 배포해 주세요.'));
+      }
+      runner[fn].apply(runner, args);
+    });
+  }
+  function fmtSize(b) {
+    if (b < 1024 * 1024) return Math.max(1, Math.round(b / 1024)) + ' KB';
+    return (b / 1024 / 1024).toFixed(1) + ' MB';
+  }
+
+  // ───────────────────────── 목록 ─────────────────────────
+  var current = null; // 마지막으로 불러온 결과
+
+  function setState(msg, isError) {
+    var list = document.getElementById('list');
+    list.innerHTML = '';
+    list.appendChild(el('div', { cls: 'state' + (isError ? ' error' : ''), text: msg }));
+  }
+
+  function load() {
+    var btn = document.getElementById('refresh');
+    btn.disabled = true;
+    setState('시트와 드라이브 폴더를 확인하는 중…');
+    call('apiGetTasks')
+      .then(function (r) {
+        btn.disabled = false; current = r; render(r);
+        if (panel && panel.completed) pickNext();
+      })
+      .catch(function (e) {
+        btn.disabled = false; setState('불러오기 실패: ' + e.message, true);
+        if (panel && panel.completed) { panel.nextError = e.message; renderPanel(); }
+      });
+  }
+
+  /** 화면·서버 파일 버전 비교 — 일부 파일만 붙여넣고 배포하는 사고 방지 */
+  function renderVersion(v) {
+    $('ver').textContent = 'v' + CLIENT_VERSION;
+    var box = $('verWarn');
+    box.innerHTML = '';
+    var code = v && v.code, core = v && v.core;
+    if (code === CLIENT_VERSION && core === CLIENT_VERSION) return;
+    var show = function (x) { return x || '이전 버전'; };
+    box.appendChild(el('div', { cls: 'verwarn' }, [
+      el('b', { text: '⚠ 배포된 파일 버전이 서로 다릅니다 ' }),
+      document.createTextNode('— 화면(Index.html) ' + CLIENT_VERSION + ' · Code.gs ' + show(code) + ' · Core.gs ' + show(core) +
+        '. 일부 기능이 실패할 수 있으니 세 파일을 모두 최신으로 붙여넣고 새 버전으로 배포해 주세요.')
+    ]));
+  }
+
+  function render(r) {
+    renderVersion(r.versions);
+    document.getElementById('who').textContent = '디자이너: ' + r.designer;
+    var link = document.getElementById('sheetLink');
+    link.href = r.sheetUrl; link.hidden = false;
+
+    var summary = document.getElementById('summary');
+    summary.innerHTML = '';
+    var counts = {};
+    r.tasks.forEach(function (t) { counts[t.country] = (counts[t.country] || 0) + 1; });
+    summary.appendChild(el('span', { cls: 'chip' }, [document.createTextNode('미완료'), el('b', { text: String(r.tasks.length) })]));
+    COUNTRY_ORDER.forEach(function (c) {
+      if (counts[c]) summary.appendChild(el('span', { cls: 'chip' }, [document.createTextNode(c), el('b', { text: String(counts[c]) })]));
+    });
+    var st = { ready: 0, create: 0, ambiguous: 0 };
+    r.tasks.forEach(function (t) { st[t.resolved.status]++; });
+    [['ready', '업로드 가능'], ['create', '폴더 생성 필요'], ['ambiguous', '중복 폴더']].forEach(function (p) {
+      if (st[p[0]]) summary.appendChild(el('span', { cls: 'chip st-' + p[0] }, [document.createTextNode(p[1]), el('b', { text: String(st[p[0]]) })]));
+    });
+    var ex = r.excluded;
+    summary.appendChild(el('span', { cls: 'meta',
+      text: '제외 — 완료 ' + ex.done + ' · 홈페이지 ' + ex.homepage + ' · 대상 외 ' + ex.notPopup +
+            ' · 다른 디자이너 ' + ex.otherDesigner +
+            '  |  헤더 ' + r.headerRow + '행  |  ' + r.loadedAt + ' 기준' }));
+
+    var list = document.getElementById('list');
+    list.innerHTML = '';
+    if (!r.tasks.length) {
+      list.appendChild(el('div', { cls: 'state', text: '남은 요청이 없습니다.' }));
+    } else {
+      var thead = el('thead', null, [el('tr', null, ['행', '업로드일', '국가', '지점', '용도', '키워드', '상태', '저장 위치'].map(function (h, i) {
+        return el('th', { text: h, cls: i === 0 || i === 5 ? 'hide-sm' : '' });
+      }))]);
+      var tbody = el('tbody');
+      r.tasks.forEach(function (t) {
+        var tr = el('tr', { 'data-key': t.key, title: '클릭해서 업로드' }, [
+          el('td', { cls: 'num hide-sm', text: String(t.row) }),
+          el('td', { cls: 'num', text: t.uploadDate }),
+          el('td', null, [el('span', { cls: 'badge c-' + t.country, text: t.country })]),
+          el('td', { cls: 'nowrap', text: t.branch }),
+          el('td', null, [el('span', { cls: 'purpose' + (t.purpose === '인쇄용' ? ' print' : ''), text: t.purpose })]),
+          el('td', { cls: 'hide-sm', text: t.keyword }),
+          el('td', null, [statusBadge(t.resolved)]),
+          pathCell(t.resolved)
+        ]);
+        tr.addEventListener('click', function (e) {
+          if (e.target.closest('a')) return; // '열기' 링크는 그대로
+          openPanel(t);
+        });
+        tbody.appendChild(tr);
+      });
+      list.appendChild(el('table', null, [thead, tbody]));
+    }
+
+    var box = document.getElementById('problems');
+    var pl = document.getElementById('problemList');
+    pl.innerHTML = '';
+    box.hidden = !r.problems.length;
+    r.problems.forEach(function (t) {
+      pl.appendChild(el('div', { cls: 'problem' }, [
+        document.createTextNode(t.row + '행 · ' + (t.account || '-') + ' · ' + (t.branch || '-') + ' · ' + (t.keyword || '-') + ' — '),
+        el('span', { cls: 'why', text: t.issues.join(', ') })
+      ]));
+    });
+  }
+
+  function statusBadge(res) {
+    if (res.status === 'ready') return el('span', { cls: 'status st-ready', text: '✓ 업로드 가능' });
+    if (res.status === 'create') {
+      var n = res.segments.filter(function (s) { return s.status === 'new'; }).length;
+      return el('span', { cls: 'status st-create', text: '+ 폴더 ' + n + '개 생성' });
+    }
+    return el('span', { cls: 'status st-ambiguous', text: '⚠ 중복 폴더' });
+  }
+
+  /** 경로 칸: 기존=회색, 신규=초록 +이름, 중복=빨강(마우스 올리면 후보), 이후=흐림. 끝에 가장 깊은 기존 폴더 열기 링크 */
+  function pathCell(res, tag) {
+    var td = el(tag || 'td', { cls: 'path' });
+    var deepest = null;
+    res.segments.forEach(function (s, i) {
+      if (i) td.appendChild(el('span', { cls: 'sep', text: '/' }));
+      if (s.status === 'exists') { td.appendChild(document.createTextNode(s.name)); deepest = s.id; }
+      else if (s.status === 'new') td.appendChild(el('span', { cls: 'seg-new', text: '+' + s.name }));
+      else if (s.status === 'ambiguous') td.appendChild(el('span', { cls: 'seg-ambiguous', text: s.name,
+        title: '같은 위치에 후보 폴더가 여러 개: ' + s.candidates.join(' / ') }));
+      else td.appendChild(el('span', { cls: 'seg-unknown', text: s.name }));
+    });
+    if (deepest) td.appendChild(el('a', { href: 'https://drive.google.com/drive/folders/' + deepest,
+      target: '_blank', rel: 'noopener', text: '열기 ↗',
+      title: res.status === 'ready' ? '업로드될 폴더' : '마지막으로 존재하는 폴더' }));
+    return td;
+  }
+
+  // ───────────────────────── 업로드 패널 ─────────────────────────
+  var panel = null; // { task, items: [{file, action, fileId, reason, state, progress, error}], existing: {name:id}, busy, uploadedAny }
+
+  function $(id) { return document.getElementById(id); }
+
+  function openPanel(t) {
+    panel = { task: t, items: [], existing: {}, busy: false, uploadedAny: false, targetId: null, completed: false };
+    $('minutes').value = '';
+    $('dlgBadge').innerHTML = '';
+    $('dlgBadge').appendChild(el('span', { cls: 'badge c-' + t.country, text: t.country }));
+    $('dlgTitle').textContent = t.branchFolder + ' · ' + t.purpose + ' — ' + t.keyword;
+    $('dlgPath').innerHTML = '';
+    $('dlgPath').appendChild(pathCell(t.resolved, 'div'));
+    $('files').innerHTML = '';
+    $('drop').classList.remove('disabled');
+
+    if (t.resolved.status === 'ambiguous') {
+      notice('err', '같은 위치에 후보 폴더가 여러 개 있어 업로드할 수 없습니다. 드라이브에서 폴더를 하나로 정리한 뒤 새로고침 해 주세요.');
+      $('drop').classList.add('disabled');
+    } else if (t.resolved.status === 'create') {
+      var newOnes = t.resolved.segments.filter(function (s) { return s.status === 'new'; }).map(function (s) { return s.name; });
+      notice('info', '업로드할 때 폴더를 새로 만듭니다: ' + newOnes.join(' / '));
+    } else {
+      notice('', '');
+      // 기존 파일 이름을 미리 받아 '덮어쓰기' 표시
+      call('apiListFiles', t.resolved.targetId).then(function (files) {
+        if (!panel || panel.task !== t) return;
+        files.forEach(function (f) { if (!panel.existing[f.name]) panel.existing[f.name] = f.id; });
+        relabel();
+      }).catch(function () { /* 미리보기용이므로 실패해도 업로드 때 서버가 다시 판정 */ });
+    }
+    renderPanel();
+    $('overlay').hidden = false;
+  }
+
+  function closePanel() {
+    if (panel && panel.busy) return;
+    var reload = panel && panel.uploadedAny;
+    panel = null;
+    $('overlay').hidden = true;
+    if (reload) load();
+  }
+
+  function notice(kind, html) {
+    var n = $('dlgNotice');
+    n.innerHTML = '';
+    if (!kind) return;
+    var d = el('div', { cls: 'notice ' + kind });
+    if (typeof html === 'string') d.textContent = html; else d.appendChild(html);
+    n.appendChild(d);
+  }
+
+  /** 클라이언트 쪽 1차 판정 (최종 판정은 업로드 직전 서버 Core.planUploads) */
+  function relabel() {
+    var seen = {};
+    panel.items.forEach(function (it) {
+      if (it.state === 'done') return;
+      var name = it.file.name;
+      if (!ALLOWED.test(name)) { it.action = 'reject'; it.reason = 'JPG·PNG만 올릴 수 있습니다'; }
+      else if (seen[name]) { it.action = 'reject'; it.reason = '같은 이름의 파일을 두 번 넣었습니다'; }
+      else if (panel.existing[name]) { it.action = 'overwrite'; it.reason = ''; }
+      else { it.action = 'create'; it.reason = ''; }
+      seen[name] = true;
+    });
+    renderPanel();
+  }
+
+  function addFiles(fileList) {
+    if (!panel || panel.busy || panel.completed || panel.task.resolved.status === 'ambiguous') return;
+    Array.prototype.forEach.call(fileList, function (f) {
+      panel.items.push({ file: f, state: 'wait', progress: 0 });
+    });
+    panel.items.sort(function (a, b) { return a.file.name.localeCompare(b.file.name, 'ko', { numeric: true }); });
+    relabel();
+  }
+
+  function renderPanel() {
+    var ul = $('files');
+    ul.innerHTML = '';
+    panel.items.forEach(function (it, idx) {
+      var tagText = { create: '새 파일', overwrite: '새 버전', reject: '제외' }[it.action] || '';
+      var stateText = it.state === 'uploading' ? Math.round(it.progress * 100) + '%'
+        : it.state === 'done' ? '완료' : it.state === 'error' ? (it.error || '실패')
+        : it.action === 'reject' ? it.reason : '대기';
+      var stateEl = el('div', { cls: 'fstate ' + it.state, text: stateText, title: it.error || it.reason || '' });
+      if (it.state === 'uploading') stateEl.appendChild(el('div', { cls: 'bar' }, [el('i', { style: 'width:' + Math.round(it.progress * 100) + '%' })]));
+      var rm = el('button', { cls: 'rm', type: 'button', title: '목록에서 빼기', text: '×' });
+      rm.disabled = panel.busy || it.state === 'done';
+      rm.addEventListener('click', function () { panel.items.splice(idx, 1); relabel(); });
+      ul.appendChild(el('li', null, [
+        el('span', { cls: 'fname', text: it.file.name, title: it.file.name }),
+        el('span', { cls: 'fsize', text: fmtSize(it.file.size) }),
+        el('span', { cls: 'tag ' + it.action, text: tagText }),
+        stateEl,
+        rm
+      ]));
+    });
+
+    var todo = panel.items.filter(function (it) { return it.action !== 'reject' && it.state !== 'done'; });
+    var done = panel.items.filter(function (it) { return it.state === 'done'; }).length;
+    var failed = panel.items.filter(function (it) { return it.state === 'error'; }).length;
+    var ow = todo.filter(function (it) { return it.action === 'overwrite'; }).length;
+    var info = [];
+    if (todo.length) info.push('올릴 파일 ' + todo.length + '개' + (ow ? ' (새 버전 ' + ow + ')' : ''));
+    if (done) info.push('완료 ' + done);
+    if (failed) info.push('실패 ' + failed);
+    $('dlgInfo').textContent = info.join(' · ');
+
+    renderComplete(todo.length, done, failed);
+
+    var btn = $('dlgUpload');
+    btn.disabled = panel.busy || panel.completed || !todo.length || panel.task.resolved.status === 'ambiguous';
+    btn.textContent = panel.busy && !panel.completing ? '업로드 중…' : failed ? '실패한 파일 다시 올리기' : '업로드' + (todo.length ? ' ' + todo.length + '개' : '');
+    $('dlgCancel').disabled = panel.busy;
+    $('dlgClose').disabled = panel.busy;
+    $('drop').classList.toggle('disabled', panel.busy || panel.completed || panel.task.resolved.status === 'ambiguous');
+  }
+
+  /** 완료 처리 박스: 파일이 1개 이상 올라간 뒤 표시, 남은/실패 파일이 없어야 버튼 활성 */
+  function renderComplete(remaining, done, failed) {
+    var box = $('complete');
+    box.hidden = !done && !panel.completed;
+    renderNext();
+    if (box.hidden) return;
+    var ready = !remaining && !failed && done > 0 && !!panel.targetId;
+    var mins = $('minutes').value.trim();
+    var minsOk = /^\d+$/.test(mins) && +mins >= 1;
+
+    box.classList.toggle('locked', !ready && !panel.completed);
+    $('minutes').disabled = panel.busy || panel.completed || !ready;
+    if (panel.completed) {
+      $('completeTitle').textContent = '✓ ' + taskLabel(panel.task) + ' 요청에 완료 처리했습니다';
+      $('completeHint').textContent = 'N열 폴더 링크 · Q열 O · R열 ' + mins + '분';
+    } else if (!ready) {
+      $('completeTitle').textContent = '시트에 완료 처리';
+      $('completeHint').textContent = failed ? '실패한 파일 ' + failed + '개를 먼저 다시 올려 주세요 — 모든 파일이 올라가야 완료 처리할 수 있습니다'
+        : '남은 파일 ' + remaining + '개를 먼저 올려 주세요 — 모든 파일이 올라가야 완료 처리할 수 있습니다';
+    } else {
+      $('completeTitle').textContent = '✓ 업로드 완료 — 시트에 완료 처리';
+      $('completeHint').textContent = 'N열 폴더 링크 · Q열 O · R열 소요시간이 기록됩니다';
+    }
+    $('btnComplete').disabled = panel.busy || !!panel.completed || !ready || !minsOk;
+    $('btnComplete').textContent = panel.completed ? '완료됨' : panel.busy ? '기록 중…' : '완료 처리';
+  }
+
+  // 행 번호 대신 요청 내용으로 표시 — 시트 정렬이 서버에 늦게 반영되면 행 번호가 화면과 어긋나 보이기 때문
+  function taskLabel(t) {
+    return [t.country, t.branchFolder, t.eventLabel, t.purpose].join(' · ');
+  }
+
+  function indexOfKey(tasks, key) {
+    for (var i = 0; i < tasks.length; i++) if (tasks[i].key === key) return i;
+    return 0;
+  }
+
+  /** 새로 불러온 목록에서 다음 요청 결정: 방금 끝낸 요청이 있던 자리의 요청 (목록 순서 = 업로드일 순) */
+  function pickNext() {
+    var rest = current.tasks.filter(function (t) { return t.key !== panel.task.key; });
+    panel.next = rest[panel.nextIndex] || rest[0] || null;
+    panel.nextLoaded = true;
+    renderPanel();
+    if (panel.next) $('btnNext').focus(); // Enter 로 바로 다음 요청
+  }
+
+  function renderNext() {
+    var row = $('nextRow');
+    row.hidden = !panel.completed;
+    if (row.hidden) return;
+    var btn = $('btnNext');
+    btn.hidden = false;
+    btn.disabled = true;
+    if (panel.nextError) {
+      $('nextHint').textContent = '목록을 다시 불러오지 못했습니다 — 창을 닫고 새로고침해 주세요 (' + panel.nextError + ')';
+    } else if (!panel.nextLoaded) {
+      $('nextHint').textContent = '남은 요청을 불러오는 중…';
+    } else if (!panel.next) {
+      $('nextHint').textContent = '남은 요청이 없습니다. 모두 끝났습니다!';
+      btn.hidden = true;
+    } else {
+      var n = panel.next, left = current.tasks.length;
+      $('nextHint').textContent = '남은 요청 ' + left + '건 · 다음: ' + taskLabel(n) +
+        (n.resolved.status === 'create' ? ' (폴더 생성 필요)' : n.resolved.status === 'ambiguous' ? ' (⚠ 중복 폴더)' : '');
+      btn.disabled = false;
+    }
+  }
+
+  function completeTask() {
+    var p = panel;
+    if (!p || p.busy || p.completed) return;
+    p.busy = true; p.completing = true;
+    renderPanel();
+    call('apiComplete', p.task.key, p.targetId, $('minutes').value.trim())
+      .then(function (r) {
+        p.busy = false; p.completing = false;
+        p.completed = r.row;
+        // 연속 처리: 목록을 바로 새로 불러와 다음 요청을 정한다 (닫을 때 또 불러올 필요 없음)
+        p.nextIndex = current ? indexOfKey(current.tasks, p.task.key) : 0;
+        p.nextLoaded = false; p.next = null; p.nextError = '';
+        p.uploadedAny = false;
+        notice('ok', taskLabel(p.task) + ' 요청에 작업완료·폴더 링크·소요시간 ' + r.minutes + '분을 기록했습니다.');
+        renderPanel();
+        load();
+      })
+      .catch(function (e) {
+        p.busy = false; p.completing = false;
+        notice('err', '시트 기록 실패: ' + e.message);
+        renderPanel();
+      });
+  }
+
+  function startUpload() {
+    var p = panel;
+    var todo = p.items.filter(function (it) { return it.action !== 'reject' && it.state !== 'done'; });
+    if (!todo.length) return;
+    p.busy = true;
+    todo.forEach(function (it) { it.state = 'wait'; it.error = ''; it.progress = 0; });
+    notice('info', '폴더를 확인하고 준비하는 중…');
+    renderPanel();
+
+    var metas = todo.map(function (it) { return { name: it.file.name, size: it.file.size }; });
+    call('apiPrepareUpload', p.task.key, metas).then(function (prep) {
+      // 서버의 최종 판정으로 교체
+      prep.plans.forEach(function (plan, i) {
+        var it = todo[i];
+        it.action = plan.action; it.fileId = plan.fileId; it.reason = plan.reason || '';
+        if (plan.action === 'overwrite') p.existing[it.file.name] = plan.fileId;
+      });
+      p.targetId = prep.targetId;
+      if (prep.created.length) {
+        p.uploadedAny = true; // 폴더가 생겼으니 닫을 때 목록 갱신
+        // 패널 경로 표시도 '신규' → '기존'으로 (마지막 칸은 실제 업로드 폴더로 열기 링크 연결)
+        p.task.resolved.segments.forEach(function (s) { if (s.status === 'new') s.status = 'exists'; });
+        p.task.resolved.segments[p.task.resolved.segments.length - 1].id = prep.targetId;
+        p.task.resolved.status = 'ready';
+        $('dlgPath').innerHTML = '';
+        $('dlgPath').appendChild(pathCell(p.task.resolved, 'div'));
+      }
+      notice('info', (prep.created.length ? '폴더 생성: ' + prep.created.join(' / ') + ' · ' : '') + '업로드 중…');
+      renderPanel();
+
+      var queue = todo.filter(function (it) { return it.action !== 'reject'; });
+      return runPool(queue, PARALLEL, function (it) {
+        it.state = 'uploading'; renderPanel();
+        return uploadOne(it, prep.targetId, prep.token)
+          .then(function (res) {
+            it.state = 'done'; it.progress = 1;
+            if (it.action === 'create' && res && res.id) { p.existing[it.file.name] = res.id; it.fileId = res.id; }
+            p.uploadedAny = true;
+          })
+          .catch(function (e) { it.state = 'error'; it.error = e.message; })
+          .then(renderPanel);
+      }).then(function () { return prep; });
+    }).then(function (prep) {
+      p.busy = false;
+      var failed = p.items.filter(function (it) { return it.state === 'error'; }).length;
+      var done = p.items.filter(function (it) { return it.state === 'done'; }).length;
+      var a = el('a', { href: prep.folderUrl, target: '_blank', rel: 'noopener', text: '폴더 열기 ↗' });
+      var made = prep.created.length ? '폴더 ' + prep.created.length + '개 생성 · ' : '';
+      var msg = el('span', null, [document.createTextNode(made +
+        (failed ? done + '개 완료, ' + failed + '개 실패 — 아래 버튼으로 실패한 파일만 다시 올릴 수 있습니다. '
+                : done + '개 업로드 완료. ')), a]);
+      notice(failed ? 'err' : 'ok', msg);
+      renderPanel();
+    }).catch(function (e) {
+      p.busy = false;
+      notice('err', '업로드 준비 실패: ' + e.message);
+      renderPanel();
+    });
+  }
+
+  /** 동시에 n 개씩 처리 */
+  function runPool(items, n, worker) {
+    var i = 0;
+    function next() {
+      if (i >= items.length) return Promise.resolve();
+      var it = items[i++];
+      return worker(it).then(next);
+    }
+    var lanes = [];
+    for (var k = 0; k < Math.min(n, items.length); k++) lanes.push(next());
+    return Promise.all(lanes);
+  }
+
+  /**
+   * 브라우저 → Drive API resumable 업로드
+   *  1) 세션 시작: 새 파일은 POST(이름·부모 폴더), 덮어쓰기는 PATCH /files/{id} (같은 파일에 새 버전)
+   *  2) 응답 Location 으로 파일 본문 PUT (진행률 표시)
+   */
+  function uploadOne(it, targetId, token) {
+    var overwrite = it.action === 'overwrite';
+    var url = DRIVE_UPLOAD_URL + (overwrite ? '/' + encodeURIComponent(it.fileId) : '') +
+              '?uploadType=resumable&supportsAllDrives=true&fields=id,name';
+    var meta = overwrite ? {} : { name: it.file.name, parents: [targetId] };
+    return fetch(url, {
+      method: overwrite ? 'PATCH' : 'POST',
+      headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json; charset=UTF-8' },
+      body: JSON.stringify(meta)
+    }).then(function (res) {
+      if (!res.ok) return res.text().then(function (tx) { throw new Error('세션 시작 실패 (' + res.status + ')' + shortErr(tx)); });
+      var loc = res.headers.get('Location');
+      if (!loc) throw new Error('업로드 주소를 받지 못했습니다');
+      return putFile(loc, it);
+    });
+  }
+
+  function putFile(location, it) {
+    return new Promise(function (resolve, reject) {
+      var xhr = new XMLHttpRequest();
+      xhr.open('PUT', location);
+      xhr.setRequestHeader('Content-Type', it.file.type || 'application/octet-stream');
+      xhr.upload.onprogress = function (e) {
+        if (e.lengthComputable) { it.progress = e.loaded / e.total; renderPanel(); }
+      };
+      xhr.onload = function () {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try { resolve(JSON.parse(xhr.responseText || '{}')); } catch (e) { resolve({}); }
+        } else reject(new Error('업로드 실패 (' + xhr.status + ')' + shortErr(xhr.responseText)));
+      };
+      xhr.onerror = function () { reject(new Error('네트워크 오류')); };
+      xhr.send(it.file);
+    });
+  }
+
+  function shortErr(tx) {
+    try { var m = JSON.parse(tx).error.message; return m ? ': ' + m : ''; } catch (e) { return ''; }
+  }
+
+  // ───────────────────────── 이벤트 ─────────────────────────
+  $('refresh').addEventListener('click', load);
+  $('dlgClose').addEventListener('click', closePanel);
+  $('dlgCancel').addEventListener('click', closePanel);
+  $('dlgUpload').addEventListener('click', startUpload);
+  $('btnComplete').addEventListener('click', completeTask);
+  $('btnNext').addEventListener('click', function () { if (panel && panel.next) openPanel(panel.next); });
+  $('minutes').addEventListener('input', function () { if (panel) renderPanel(); });
+  $('minutes').addEventListener('keydown', function (e) { if (e.key === 'Enter') completeTask(); });
+  $('overlay').addEventListener('click', function (e) { if (e.target === this) closePanel(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closePanel(); });
+  $('fileInput').addEventListener('change', function () { addFiles(this.files); this.value = ''; });
+  var drop = $('drop');
+  ['dragenter', 'dragover'].forEach(function (ev) {
+    drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.add('over'); });
+  });
+  ['dragleave', 'drop'].forEach(function (ev) {
+    drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.remove('over'); });
+  });
+  drop.addEventListener('drop', function (e) { addFiles(e.dataTransfer.files); });
+  // 패널 밖에 떨어뜨려 브라우저가 이미지를 열어버리는 것 방지
+  window.addEventListener('dragover', function (e) { e.preventDefault(); });
+  window.addEventListener('drop', function (e) { e.preventDefault(); });
+
+  load();
+</script>
+</body>
+</html>

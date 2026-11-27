@@ -1,0 +1,91 @@
+# push 한 번으로: 테스트 → (통과 시) 화면(pwa/)은 GitHub Pages, 서버(src/)는 Apps Script 에 배포
+# 테스트가 실패하면 아무것도 배포하지 않는다.
+name: 테스트 · 배포
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:      # Actions 탭에서 수동 실행 (서버도 강제로 다시 배포)
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-main
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: 단위 테스트
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node --test tests/*.test.js
+
+  pages:
+    name: 화면 배포 (GitHub Pages)
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: pwa
+      - id: deploy
+        uses: actions/deploy-pages@v4
+
+  apps-script:
+    name: 서버 배포 (Apps Script)
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      # 저장소 Settings → Secrets and variables → Actions 에 등록
+      CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}   # 이 PC의 ~/.clasprc.json 내용 (구글 로그인 토큰)
+      SCRIPT_ID: ${{ secrets.SCRIPT_ID }}         # Apps Script 프로젝트 설정 → 스크립트 ID
+      DEPLOYMENT_ID: ${{ secrets.DEPLOYMENT_ID }} # 배포 관리의 웹앱 배포 ID (웹앱 주소 /s/ 뒤 부분)
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: 배포할지 판단 (비밀값이 있고 src/ 가 바뀌었을 때만)
+        id: changed
+        run: |
+          if [ -z "$CLASPRC_JSON" ] || [ -z "$SCRIPT_ID" ] || [ -z "$DEPLOYMENT_ID" ]; then
+            echo "Apps Script 비밀값이 아직 없어 서버 배포를 건너뜁니다."; echo "run=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          BEFORE="${{ github.event.before }}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif git diff --name-only "$BEFORE" "${{ github.sha }}" | grep -q '^src/'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "src/ 변경 없음 → 서버 배포 건너뜀"; echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.changed.outputs.run == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: clasp 준비
+        if: steps.changed.outputs.run == 'true'
+        run: |
+          printf '%s' "$CLASPRC_JSON" > ~/.clasprc.json
+          printf '{"scriptId":"%s","rootDir":"src"}' "$SCRIPT_ID" > .clasp.json
+      - name: 코드 올리기 (clasp push)
+        if: steps.changed.outputs.run == 'true'
+        run: npx -y @google/clasp@2.4.2 push --force
+      - name: 기존 웹앱에 새 버전 배포 (주소 유지)
+        if: steps.changed.outputs.run == 'true'
+        run: npx -y @google/clasp@2.4.2 deploy --deploymentId "$DEPLOYMENT_ID" --description "GitHub ${GITHUB_SHA::7}"
