@@ -15,7 +15,7 @@
   var ALLOWED_ORIGINS = <?!= JSON.stringify(origins) ?>;
   var SERVER_VERSION = <?!= JSON.stringify(version) ?>;
   // PWA 에서 부를 수 있는 서버 함수 (명시한 것만)
-  var CALLABLE = ['apiWhoAmI', 'apiGetTasks', 'apiListFiles', 'apiPrepareUpload', 'apiComplete'];
+  var CALLABLE = ['apiWhoAmI', 'apiGetTasks', 'apiGetCompleted', 'apiListFiles', 'apiPrepareUpload', 'apiComplete'];
 
   function serve(port) {
     port.onmessage = function (e) {

@@ -3,7 +3,7 @@
  * 시트/드라이브 접근은 여기서만 하고, 해석 로직은 Core.gs 에 맡긴다.
  */
 // 배포 버전 — Core.gs 의 VERSION, Index.html 의 CLIENT_VERSION 과 항상 같게
-var CODE_VERSION = '2026.11.28-5';
+var CODE_VERSION = '2026.11.28-6';
 
 function doGet(e) {
   // PWA 연결 다리: 웹앱URL?bridge=1 — PWA 화면 안에 숨은 iframe 으로 뜬다
@@ -53,6 +53,18 @@ function apiGetTasks() {
   result.sheetUrl = 'https://docs.google.com/spreadsheets/d/' + cfg.SHEET_ID + '/edit';
   result.loadedAt = Utilities.formatDate(new Date(), 'Asia/Seoul', 'HH:mm:ss');
   return result;
+}
+
+/** 클라이언트(완료 탭): 최근 days 일 안에 업로드일이 있는 내 완료 요청 */
+function apiGetCompleted(days) {
+  var cfg = getConfig();
+  days = Math.min(Math.max(parseInt(days, 10) || 30, 1), 3650);
+  var sheet = SpreadsheetApp.openById(cfg.SHEET_ID).getSheetByName(cfg.SHEET_TAB);
+  if (!sheet) throw new Error('시트 탭을 찾을 수 없습니다: ' + cfg.SHEET_TAB);
+  var since = Utilities.formatDate(new Date(Date.now() - days * 86400000), 'Asia/Seoul', 'yyyy-MM-dd');
+  var r = CORE.buildCompletedList(sheet.getDataRange().getDisplayValues(), cfg.DESIGNER_NAME, since);
+  r.days = days;
+  return r;
 }
 
 // ───────────────────────── 3단계: 업로드 ─────────────────────────

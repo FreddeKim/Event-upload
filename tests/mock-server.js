@@ -64,6 +64,7 @@ Object.defineProperty(google.script, 'run', { get: function () {
     withFailureHandler: function (f) { fail = f; return r; },
     apiGetTasks: function () { api('GET', '/api/tasks'); },
     apiWhoAmI: function () { api('GET', '/api/whoami'); },
+    apiGetCompleted: function (days) { api('GET', '/api/completed?days=' + (days || 30)); },
     apiListFiles: function (id) { api('GET', '/api/files?id=' + encodeURIComponent(id || '')); },
     apiPrepareUpload: function (key, metas) { api('POST', '/api/prepare', { key: key, metas: metas }); },
     apiComplete: function (key, folderId, minutes) { api('POST', '/api/complete', { key: key, folderId: folderId, minutes: minutes }); }
@@ -151,6 +152,12 @@ async function handler(req, res) {
 
   // ── Code.gs 대역 (Apps Script 왕복 지연 흉내) ──
   if (req.method === 'GET' && url.pathname === '/api/tasks') { await delay(200); return send(200, tasks()); }
+  if (req.method === 'GET' && url.pathname === '/api/completed') {
+    await delay(200);
+    const days = Math.max(1, +url.searchParams.get('days') || 30);
+    const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
+    return send(200, Object.assign(CORE.buildCompletedList(sheet, DESIGNER, since), { days }));
+  }
   if (req.method === 'GET' && url.pathname === '/api/files') { await delay(100); return send(200, files[url.searchParams.get('id')] || []); }
 
   if (req.method === 'POST' && url.pathname === '/api/prepare') {

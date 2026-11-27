@@ -10,7 +10,7 @@
  */
 var CORE = (function () {
   // 배포 버전 — Code.gs 의 CODE_VERSION, Index.html 의 CLIENT_VERSION 과 항상 같게 (tests/version.test.js 가 검사)
-  var VERSION = '2026.11.28-5';
+  var VERSION = '2026.11.28-6';
 
   var COUNTRY_BY_ACCOUNT = {
     drevers_jp: '일본',
@@ -168,7 +168,8 @@ var CORE = (function () {
       owner: get('owner'),
       designer: get('designer'),
       done: get('done'),
-      designFile: get('designFile')
+      designFile: get('designFile'),
+      minutes: get('minutes')
     };
     t.key = [t.requestDate, t.uploadDate, t.account, t.branch, t.keyword].join('|');
 
@@ -226,6 +227,42 @@ var CORE = (function () {
       return a.uploadDate < b.uploadDate ? -1 : a.uploadDate > b.uploadDate ? 1 : a.row - b.row;
     });
     return { tasks: tasks, problems: problems, excluded: excluded, headerRow: header.rowIndex + 1 };
+  }
+
+  /** "2026. 11. 7" 등 → "2026-11-07" (문자열 비교로 날짜 순서를 맞추기 위함). 해석 불가면 '' */
+  function dateKey(s) {
+    var d = parseDate(s);
+    return d ? d.y + '-' + pad2(d.m) + '-' + pad2(d.d) : '';
+  }
+
+  /**
+   * 완료 탭: 내가 완료한 이벤트 요청 (업로드일이 since 이후). 최신순.
+   *  since: "YYYY-MM-DD" (없으면 전체)
+   * 반환: { items: [...], totalMinutes }
+   */
+  function buildCompletedList(values, designerName, since) {
+    var header = findHeader(values);
+    var me = norm(designerName);
+    var items = [];
+    for (var r = header.rowIndex + 1; r < values.length; r++) {
+      var row = values[r];
+      if (!row.some(function (v) { return String(v).trim() !== ''; })) continue;
+      var t = parseRow(row, header.cols, r + 1);
+      if (norm(t.designer) !== me || !t.done || !t.eventKey) continue;
+      if (t.channel.indexOf('홈페이지') !== -1) continue;
+      var dk = dateKey(t.uploadDate);
+      if (since && (!dk || dk < since)) continue;
+      items.push({
+        row: t.row, key: t.key, uploadDate: t.uploadDate, dateKey: dk,
+        country: t.country, branch: t.branch, branchFolder: t.branchFolder, purpose: t.purpose,
+        eventKey: t.eventKey, eventName: t.eventName, eventLabel: t.eventLabel, keyword: t.keyword,
+        minutes: /^\d+$/.test(t.minutes) ? +t.minutes : null,
+        designFile: t.designFile
+      });
+    }
+    items.sort(function (a, b) { return a.dateKey < b.dateKey ? 1 : a.dateKey > b.dateKey ? -1 : b.row - a.row; });
+    var total = items.reduce(function (s, x) { return s + (x.minutes || 0); }, 0);
+    return { items: items, totalMinutes: total, since: since || null };
   }
 
   // ───────────────────────── 2단계: 드라이브 경로 해석 ─────────────────────────
@@ -424,6 +461,8 @@ var CORE = (function () {
   return {
     VERSION: VERSION,
     EVENT_TYPES: EVENT_TYPES,
+    buildCompletedList: buildCompletedList,
+    dateKey: dateKey,
     purposeOf: purposeOf,
     eventTypeOf: eventTypeOf,
     verifyCompletion: verifyCompletion,

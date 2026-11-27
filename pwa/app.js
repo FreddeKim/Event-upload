@@ -10,7 +10,7 @@
  *  ③ 탐색기 우클릭 → 연결 프로그램 → 팝업 업로드 (File Handling) → 어느 요청에 올릴지 고르기
  */
 // 서버(Code.gs·Core.gs) 버전과 같아야 한다 — tests/version.test.js 가 검사
-var CLIENT_VERSION = '2026.11.28-5';
+var CLIENT_VERSION = '2026.11.28-6';
 var DRIVE_UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files';
 var PARALLEL = 3;
 var ALLOWED = /\.(jpe?g|png)$/i;
@@ -204,16 +204,21 @@ var FILTER_GROUPS = [
   { key: 'event', label: '이벤트', of: function (t) { return t.eventName; }, order: ['팝업', '평일한정', '첫방문', '오픈', '월이벤트'] },
   { key: 'branch', label: '지점', of: function (t) { return t.branchFolder || t.branch; }, order: null } // 건수 많은 순
 ];
-var filters = loadFilters();
+// 탭마다 필터를 따로 기억 (할 일 탭과 완료 탭은 들어 있는 값이 달라서 섞이면 서로 지워진다)
+var FILTER_STORE = { todo: 'filters', done: 'filters_done' };
+var filterState = { todo: loadFilters('todo'), done: loadFilters('done') };
+var view = 'todo';                 // 'todo' | 'done'
+var filters = filterState.todo;    // 지금 보고 있는 탭의 필터
 
-function loadFilters() {
+function loadFilters(tab) {
   var saved = {};
-  try { saved = JSON.parse(store('filters') || '{}'); } catch (e) { saved = {}; }
+  try { saved = JSON.parse(store(FILTER_STORE[tab]) || '{}'); } catch (e) { saved = {}; }
   var f = {};
   FILTER_GROUPS.forEach(function (g) { f[g.key] = Array.isArray(saved[g.key]) ? saved[g.key] : []; });
   return f;
 }
-function saveFilters() { store('filters', JSON.stringify(filters)); }
+function saveFilters() { store(FILTER_STORE[view], JSON.stringify(filters)); }
+function rerender() { if (view === 'done') { if (doneData) renderDone(doneData); } else if (current) render(current); }
 function filterCount() { return FILTER_GROUPS.reduce(function (n, g) { return n + filters[g.key].length; }, 0); }
 
 /** except 그룹을 뺀 나머지 필터를 모두 통과하는지 (칩 숫자 계산용) */
@@ -228,9 +233,21 @@ function toggleFilter(group, value) {
   var arr = filters[group], i = arr.indexOf(value);
   if (i >= 0) arr.splice(i, 1); else arr.push(value);
   saveFilters();
-  render(current);
+  rerender();
 }
-function clearFilters() { FILTER_GROUPS.forEach(function (g) { filters[g.key] = []; }); saveFilters(); render(current); }
+function clearFilters() { FILTER_GROUPS.forEach(function (g) { filters[g.key] = []; }); saveFilters(); rerender(); }
+
+/** 필터 카드 + "N건 표시 · M건 숨김 · 필터 해제" */
+function filterCard(items, shownCount) {
+  var fbox = items.length ? filterRows(items) : null;
+  if (fbox && filterCount()) {
+    var clear = el('button', { cls: 'fclear', type: 'button', text: '필터 해제' });
+    clear.addEventListener('click', clearFilters);
+    fbox.appendChild(el('div', { cls: 'filter-note' }, [
+      el('span', { text: shownCount + '건 표시 · ' + (items.length - shownCount) + '건 숨김' }), clear]));
+  }
+  return fbox;
+}
 
 function filterRows(tasks) {
   // 이번 목록에 없는 값은 선택에서 정리 (예: 일본 요청을 다 끝냈는데 일본 필터가 남아 아무것도 안 보이는 일 방지)
@@ -271,9 +288,10 @@ function render(r) {
   renderVersion(r.versions);
   $('who').textContent = r.designer + ' 디자이너';
   $('sheetLink').href = r.sheetUrl; $('sheetLink').hidden = false;
+  $('todoCount').textContent = r.tasks.length;
+  if (view !== 'todo') return; // 완료 탭을 보고 있으면 목록은 그리지 않음 (탭으로 돌아올 때 그림)
 
   var shown = visibleTasks(r.tasks);
-  var hidden = r.tasks.length - shown.length;
 
   // 요약 + 필터
   var ex = r.excluded;
@@ -285,16 +303,8 @@ function render(r) {
   var lead = $('lead');
   lead.innerHTML = '';
   lead.appendChild(head);
-  var fbox = r.tasks.length ? filterRows(r.tasks) : null;
-  if (fbox) {
-    if (filterCount()) {
-      var clear = el('button', { cls: 'fclear', type: 'button', text: '필터 해제' });
-      clear.addEventListener('click', clearFilters);
-      fbox.appendChild(el('div', { cls: 'filter-note' }, [
-        el('span', { text: shown.length + '건 표시 · ' + hidden + '건 숨김' }), clear]));
-    }
-    lead.appendChild(fbox);
-  }
+  var fbox = filterCard(r.tasks, shown.length);
+  if (fbox) lead.appendChild(fbox);
 
   // 목록
   var list = $('list');
@@ -344,6 +354,97 @@ function rowEl(t) {
   });
   li.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target === li) openPanel(t, takePicked()); });
   return li;
+}
+
+// ───────────────────────── 완료 탭 ─────────────────────────
+// 최근 doneDays 일(업로드일 기준) 안에 내가 완료한 요청. 처음 탭을 열 때·완료 처리 뒤에만 불러온다.
+var DONE_STEP = 30;
+var doneDays = DONE_STEP, doneData = null, doneStale = true;
+
+function fmtMinutes(m) {
+  if (!m) return '0분';
+  var h = Math.floor(m / 60), mm = m % 60;
+  return (h ? h + '시간' : '') + (h && mm ? ' ' : '') + (mm || !h ? mm + '분' : '');
+}
+
+function loadDone() {
+  $('refresh').disabled = true;
+  return call('apiGetCompleted', doneDays)
+    .then(function (d) {
+      $('refresh').disabled = false;
+      doneData = d; doneStale = false;
+      $('doneCount').textContent = d.items.length;
+      if (view === 'done') renderDone(d);
+    })
+    .catch(function (e) {
+      $('refresh').disabled = false;
+      if (view === 'done') setState('완료 내역을 불러오지 못했습니다: ' + e.message, true);
+    });
+}
+
+function renderDone(d) {
+  var shown = visibleTasks(d.items);
+  var mins = shown.reduce(function (s, x) { return s + (x.minutes || 0); }, 0);
+  var h1 = el('h1');
+  h1.appendChild(document.createTextNode('최근 ' + d.days + '일 완료 '));
+  h1.appendChild(el('b', { text: String(d.items.length) }));
+  h1.appendChild(document.createTextNode('건'));
+  var lead = $('lead');
+  lead.innerHTML = '';
+  lead.appendChild(el('div', { cls: 'lead' }, [h1,
+    el('span', { cls: 'meta', text: '업로드일 ' + (d.since || '') + ' 이후 · 소요시간 합계 ' + fmtMinutes(mins) + (filterCount() ? ' (필터 기준)' : '') })]));
+  var fbox = filterCard(d.items, shown.length);
+  if (fbox) lead.appendChild(fbox);
+
+  var list = $('list');
+  list.innerHTML = '';
+  if (!d.items.length) {
+    list.appendChild(el('div', { cls: 'state', text: '최근 ' + d.days + '일 동안 완료한 요청이 없습니다.' }));
+  } else if (!shown.length) {
+    list.appendChild(el('div', { cls: 'state', text: '필터에 맞는 완료 요청이 없습니다. 위의 칩을 다시 눌러 필터를 풀어 주세요.' }));
+  } else {
+    var ul = el('ul', { cls: 'reqs' });
+    shown.forEach(function (x) { ul.appendChild(doneRowEl(x)); });
+    list.appendChild(ul);
+  }
+  var more = el('button', { cls: 'btn', type: 'button', text: DONE_STEP + '일 더 보기' });
+  more.addEventListener('click', function () { doneDays += DONE_STEP; more.disabled = true; more.textContent = '불러오는 중…'; loadDone(); });
+  list.appendChild(el('div', { cls: 'more-row' }, [more]));
+  $('problems').hidden = true;
+}
+
+function doneRowEl(x) {
+  var link = /^https:\/\//.test(x.designFile || '')
+    ? el('a', { cls: 'open-folder', href: x.designFile, target: '_blank', rel: 'noopener', text: '폴더 열기' })
+    : el('span', { cls: 'path', text: '폴더 링크 없음' });
+  return el('li', { cls: 'req drow', style: '--shade:' + SHADE[x.country], title: x.uploadDate + ' 업로드' }, [
+    el('div', null, [el('span', { cls: 'date', text: shortDate(x.uploadDate) }), el('span', { cls: 'country', text: x.country })]),
+    el('div', { style: 'min-width:0' }, [
+      el('div', { cls: 'title' }, [
+        el('span', { cls: 'branch', text: x.branchFolder || x.branch }),
+        el('span', { cls: 'purpose' + (x.purpose === '인쇄용' ? ' print' : ''), text: x.purpose }),
+        el('span', { cls: 'event ev-' + x.eventKey, text: x.eventLabel.replace(/^\d+월 /, '') })
+      ]),
+      el('div', { cls: 'kw', text: x.keyword })
+    ]),
+    el('div', { cls: 'where' }, [
+      el('span', { cls: 'mins', text: x.minutes != null ? x.minutes + '분' : '소요시간 없음' }), link])
+  ]);
+}
+
+function showView(v) {
+  if (view === v) return;
+  view = v;
+  filters = filterState[v];
+  $('tabTodo').setAttribute('aria-selected', String(v === 'todo'));
+  $('tabDone').setAttribute('aria-selected', String(v === 'done'));
+  cancelPick();
+  if (v === 'done') {
+    if (doneStale || !doneData) { $('lead').innerHTML = ''; setState('완료 내역을 불러오는 중…'); loadDone(); }
+    else renderDone(doneData);
+  } else if (current) {
+    render(current);
+  }
 }
 
 function statusBadge(res) {
@@ -517,7 +618,10 @@ function renderPanel() {
   var amb = panel.task.resolved.status === 'ambiguous';
   var btn = $('dlgUpload');
   btn.disabled = panel.busy || panel.completed || !todo.length || amb;
-  btn.textContent = panel.busy && !panel.completing ? '올리는 중…' : failed ? '실패한 파일 다시 올리기' : '업로드' + (todo.length ? ' ' + todo.length + '개' : '');
+  // 어느 폴더로 가는지 버튼에 바로 표시 — "인쇄용 폴더에 3개 올리기"
+  btn.textContent = panel.busy && !panel.completing ? '올리는 중…'
+    : failed ? '실패한 파일 다시 올리기'
+    : todo.length ? panel.task.purpose + ' 폴더에 ' + todo.length + '개 올리기' : '업로드';
   $('dlgCancel').disabled = panel.busy;
   $('dlgClose').disabled = panel.busy;
   $('drop').classList.toggle('disabled', panel.busy || panel.completed || amb);
@@ -603,6 +707,7 @@ function completeTask() {
       p.nextIndex = current ? indexOfKey(visibleTasks(current.tasks), p.task.key) : 0;
       p.nextLoaded = false; p.next = null; p.nextError = '';
       p.uploadedAny = false;
+      doneStale = true; // 완료 탭은 다음에 열 때 새로 불러옴
       notice('ok', taskLabel(p.task) + ' 요청에 기록했습니다. 소요시간 ' + r.minutes + '분.');
       renderPanel();
       load();
@@ -721,7 +826,7 @@ function shortErr(tx) { try { var m = JSON.parse(tx).error.message; return m ? '
 // ───────────────────────── 끌어다 놓기 (①② ) ─────────────────────────
 var dragDepth = 0;
 function hasFiles(e) { return e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') >= 0; }
-function rowAt(e) { return e.target.closest && e.target.closest('.req'); }
+function rowAt(e) { return e.target.closest && e.target.closest('.req:not(.drow)'); } // 완료 행에는 놓을 수 없음
 function clearTargets() { Array.prototype.forEach.call(document.querySelectorAll('.req.drop-target'), function (r) { r.classList.remove('drop-target'); }); }
 function taskByKey(key) { return current && current.tasks.filter(function (t) { return t.key === key; })[0]; }
 
@@ -755,7 +860,8 @@ window.addEventListener('drop', function (e) {
     if (t) { cancelPick(); openPanel(t, files); }
   } else if (panel && !panel.completed) {      // ② 서랍이 열려 있으면 어디든
     addFiles(files);
-  } else if (current) {                        // 빈 곳 → 요청 고르기
+  } else if (current) {                        // 빈 곳 → 요청 고르기 (완료 탭이었다면 할 일 탭으로)
+    showView('todo');
     startPick(files);
   }
 });
@@ -766,13 +872,15 @@ if ('launchQueue' in window) {
     if (!params.files || !params.files.length) return;
     Promise.all(params.files.map(function (h) { return h.getFile(); })).then(function (files) {
       if (panel && !panel.completed && !panel.busy) addFiles(files);
-      else startPick(files);
+      else { showView('todo'); startPick(files); }
     });
   });
 }
 
 // ───────────────────────── 이벤트 ─────────────────────────
-$('refresh').addEventListener('click', load);
+$('refresh').addEventListener('click', function () { if (view === 'done') loadDone(); else load(); });
+$('tabTodo').addEventListener('click', function () { showView('todo'); });
+$('tabDone').addEventListener('click', function () { showView('done'); });
 $('settings').addEventListener('click', function () { toggleMenu(false); if (!panel || !panel.busy) { closePanel(); current = null; showSetup(); } });
 $('acct').addEventListener('click', function (e) { e.stopPropagation(); toggleMenu(); });
 $('acctMenu').addEventListener('click', function (e) { e.stopPropagation(); });
