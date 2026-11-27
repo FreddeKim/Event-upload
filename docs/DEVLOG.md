@@ -502,4 +502,24 @@ PWA (localhost / 이후 정적 호스팅)
 | 화면 배포 | ❌ Pages 미설정 → Settings → Pages → Source "GitHub Actions" 후 재실행 |
 | 서버 배포 | ⏭ 비밀값 미등록이라 의도대로 건너뜀 |
 
+### 문제와 해결
+- **Pages 배포 실패 "No artifacts named github-pages"**: 업로드 단계는 성공인데 배포 단계가 묶음을 못 찾음 + "Node 20 지원 종료" 경고
+  → Actions 도구를 최신으로 (checkout v7, setup-node v7, configure-pages v6, upload-pages-artifact v5, deploy-pages v5, Node 24) → 해결
+- **서버 배포가 계속 건너뜀**: 로그는 로그인해야 보여서 원인 불명 → 판단 단계가 비밀값 **있음/없음만** 알림(annotation)으로 남기게 수정
+  → "DEPLOYMENT_ID 없음" 확인 → 사용자가 재등록 → 해결. 값은 절대 출력하지 않음
+- **clasp 첫 배포 전 안전 확인**: 온라인 프로젝트를 임시 폴더로 받아 비교 → 차이는 Config.gs 한 줄(의도한 변경)과 줄바꿈뿐 → push
+- **되돌리기 시험 중 내 실수**: `git revert -q`(없는 옵션) 실패 후 `commit --amend`가 이미 올린 커밋 이름만 바꿈 → GitHub가 push 거부해 원격 영향 없음
+  → 원격 기준으로 맞춘 뒤 정상 revert. 교훈: 여러 git 명령을 `;`로 이어 붙이지 말고 단계마다 성공 확인
+
+### 시험 결과 ✅
+| 시험 | 결과 |
+|---|---|
+| GitHub 주소에서 연결 | 회사 계정 연결, 목록·버전 일치, 경고 없음 |
+| 업데이트 (버전 -5) | push 1번 → 화면(Pages)·서버(Apps Script 같은 웹앱 주소에 새 버전) 모두 반영 |
+| 되돌리기 (-6 올림 → revert) | 화면 `-5`, 서버 코드 `-5`, 웹앱은 새 버전 @18로 이전 코드 재배포 — 주소 그대로 |
+| 실패 시 차단 | 테스트가 먼저 돌고 통과해야 배포 (구조상 보장) |
+
+- push → 반영까지 약 1~2분 (GitHub 실행 환경 준비 + 테스트 + 배포)
+- 결론: **GitHub로 화면·서버 배포 / 업데이트 / 되돌리기 모두 가능** 확인
+
 ![990px 창](images/pwa-width-990.png)
