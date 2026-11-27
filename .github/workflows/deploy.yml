@@ -20,10 +20,10 @@ jobs:
     name: 단위 테스트
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 24
       - run: node --test tests/*.test.js
 
   pages:
@@ -38,13 +38,13 @@ jobs:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/checkout@v7
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: pwa
       - id: deploy
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
 
   apps-script:
     name: 서버 배포 (Apps Script)
@@ -57,7 +57,7 @@ jobs:
       SCRIPT_ID: ${{ secrets.SCRIPT_ID }}         # Apps Script 프로젝트 설정 → 스크립트 ID
       DEPLOYMENT_ID: ${{ secrets.DEPLOYMENT_ID }} # 배포 관리의 웹앱 배포 ID (웹앱 주소 /s/ 뒤 부분)
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: 배포할지 판단 (비밀값이 있고 src/ 가 바뀌었을 때만)
@@ -75,9 +75,9 @@ jobs:
             echo "src/ 변경 없음 → 서버 배포 건너뜀"; echo "run=false" >> "$GITHUB_OUTPUT"
           fi
       - if: steps.changed.outputs.run == 'true'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 24
       - name: clasp 준비
         if: steps.changed.outputs.run == 'true'
         run: |
