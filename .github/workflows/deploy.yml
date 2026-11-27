@@ -63,6 +63,9 @@ jobs:
       - name: 배포할지 판단 (비밀값이 있고 src/ 가 바뀌었을 때만)
         id: changed
         run: |
+          has() { [ -n "$1" ] && echo "있음" || echo "없음"; }
+          # 값은 절대 출력하지 않고 있음/없음만 알림으로 남긴다 (로그인 없이도 실행 요약에서 보임)
+          echo "::notice title=서버 배포 비밀값::CLASPRC_JSON $(has "$CLASPRC_JSON"), SCRIPT_ID $(has "$SCRIPT_ID"), DEPLOYMENT_ID $(has "$DEPLOYMENT_ID")"
           if [ -z "$CLASPRC_JSON" ] || [ -z "$SCRIPT_ID" ] || [ -z "$DEPLOYMENT_ID" ]; then
             echo "Apps Script 비밀값이 아직 없어 서버 배포를 건너뜁니다."; echo "run=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
@@ -72,7 +75,7 @@ jobs:
           elif git diff --name-only "$BEFORE" "${{ github.sha }}" | grep -q '^src/'; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
-            echo "src/ 변경 없음 → 서버 배포 건너뜀"; echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=서버 배포::src/ 변경 없음 → 건너뜀"; echo "run=false" >> "$GITHUB_OUTPUT"
           fi
       - if: steps.changed.outputs.run == 'true'
         uses: actions/setup-node@v7
