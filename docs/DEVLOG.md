@@ -479,4 +479,27 @@ PWA (localhost / 이후 정적 호스팅)
 ![필터](images/pwa-filters.png)
 ![필터 적용](images/pwa-filters-on.png)
 
+---
+
+## 2026-11-28 · Day 3 (계속) — GitHub 배포 시험
+
+### 결정
+- 개인 GitHub(FreddeKim, 이 PC에 연결된 계정과 다른 계정), 무료 계정이라 **공개 저장소** + GitHub Pages
+- 개인 테스트 용도 → 테스트 데이터는 그대로, 진짜 비밀값(토큰)만 차단
+- Apps Script도 GitHub Actions에서 자동 배포 (회사 계정 토큰을 GitHub 비밀값에 두는 위험은 운영 전환 때 재판단)
+
+### 한 일
+- `git init` — 이 저장소에만 작성자·로그인 계정 지정 (PC 전체 설정은 그대로), `.gitattributes`로 줄바꿈 LF 고정
+- `.gitignore`에 `.clasprc.json`(구글 로그인 토큰)·`.clasp.json` 추가, 저장소 전체 비밀값 검색 0건
+- `.github/workflows/deploy.yml`: 테스트 → 통과 시 **화면(`pwa/`)은 Pages**, **서버(`src/`)는 clasp**로 기존 웹앱에 새 버전(주소 유지).
+  서버 배포는 비밀값 3개(로그인 토큰·스크립트 ID·배포 ID)가 있고 `src/`가 바뀐 push에서만
+- `PWA_ORIGINS`에 `https://freddekim.github.io` 추가
+
+### 첫 실행
+| 작업 | 결과 |
+|---|---|
+| 단위 테스트 | ✅ (GitHub 서버에서 36/36) |
+| 화면 배포 | ❌ Pages 미설정 → Settings → Pages → Source "GitHub Actions" 후 재실행 |
+| 서버 배포 | ⏭ 비밀값 미등록이라 의도대로 건너뜀 |
+
 ![990px 창](images/pwa-width-990.png)
