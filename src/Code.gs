@@ -3,7 +3,7 @@
  * 시트/드라이브 접근은 여기서만 하고, 해석 로직은 Core.gs 에 맡긴다.
  */
 // 배포 버전 — Core.gs 의 VERSION, Index.html 의 CLIENT_VERSION 과 항상 같게
-var CODE_VERSION = '2026.11.28-6';
+var CODE_VERSION = '2026.11.28-7';
 
 function doGet(e) {
   // PWA 연결 다리: 웹앱URL?bridge=1 — PWA 화면 안에 숨은 iframe 으로 뜬다
@@ -163,10 +163,46 @@ function apiComplete(key, folderId, minutes) {
         (check.wrongRows.length ? check.wrongRows.join(', ') + '행에 잘못 들어간 값이 있을 수 있습니다. ' : '') +
         '시트의 N·Q·R 열을 직접 확인해 주세요.');
     }
-    return { row: check.row, writtenRow: plan.row, folderUrl: folderUrl, minutes: plan.writes[2].value };
+    var result = { row: check.row, writtenRow: plan.row, folderUrl: folderUrl, minutes: plan.writes[2].value };
   } finally {
     lock.releaseLock();
   }
+  // 시트 기록이 확정된 뒤, 잠금을 푼 다음 알림 (알림이 실패해도 완료 처리는 그대로 유효)
+  result.notify = notifyCompletion_(cfg, plan, folderUrl);
+  return result;
+}
+
+/**
+ * 텔레그램 완료 알림 — 협업 시트의 기존 스크립트(condesign_tel.gs)와 같은 봇·채팅방·문구·기록 시트.
+ * 기존 스크립트는 사람이 Q열을 바꿀 때만 동작하므로(스크립트 기록에는 onEdit 이 안 뜸) 앱이 대신 보낸다.
+ * 토큰·채팅방이 스크립트 속성에 없으면 보내지 않는다 (테스트 환경에서 실제 팀 채팅방으로 가는 사고 방지).
+ * 반환: { sent: true } | { sent: false, reason }
+ */
+function notifyCompletion_(cfg, plan, folderUrl) {
+  if (!cfg.TELEGRAM_BOT_TOKEN || !cfg.TELEGRAM_CHAT_ID) return { sent: false, reason: '알림 설정 없음' };
+  if (!CORE.shouldNotify(plan.keyword)) return { sent: false, reason: '알림 대상 키워드 아님' };
+  var text = CORE.completionMessage(plan.branch, plan.keyword, folderUrl);
+  try {
+    var res = UrlFetchApp.fetch('https://api.telegram.org/bot' + cfg.TELEGRAM_BOT_TOKEN + '/sendMessage', {
+      method: 'post',
+      contentType: 'application/json',
+      payload: JSON.stringify({ chat_id: cfg.TELEGRAM_CHAT_ID, text: text }),
+      muteHttpExceptions: true
+    });
+    var body = {};
+    try { body = JSON.parse(res.getContentText()); } catch (e) { /* 응답 해석 실패는 아래에서 처리 */ }
+    if (res.getResponseCode() !== 200 || !body.ok) {
+      return { sent: false, reason: '텔레그램 오류 ' + res.getResponseCode() + (body.description ? ': ' + body.description : '') };
+    }
+  } catch (err) {
+    return { sent: false, reason: '전송 실패: ' + err.message };
+  }
+  // 기존 스크립트처럼 알림 기록 시트에도 [시각, 문구] 한 줄 (실패해도 알림은 이미 감)
+  if (cfg.TELEGRAM_LOG_SHEET_ID) {
+    try { SpreadsheetApp.openById(cfg.TELEGRAM_LOG_SHEET_ID).getSheets()[0].appendRow([new Date(), text]); }
+    catch (e) { return { sent: true, logError: e.message }; }
+  }
+  return { sent: true };
 }
 
 /** parentId → 하위 폴더 [{id, name}] (요청 1회 안에서 캐시) */
