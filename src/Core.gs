@@ -10,7 +10,7 @@
  */
 var CORE = (function () {
   // 배포 버전 — Code.gs 의 CODE_VERSION, Index.html 의 CLIENT_VERSION 과 항상 같게 (tests/version.test.js 가 검사)
-  var VERSION = '2026.11.28-9';
+  var VERSION = '2026.12.01-1';
 
   var COUNTRY_BY_ACCOUNT = {
     drevers_jp: '일본',
@@ -257,6 +257,20 @@ var CORE = (function () {
     return mapped || fallback;
   }
 
+  /** 드라이브 폴더 링크 → 폴더 ID ("…/folders/ID", "…/folders/ID?usp=sharing" 등). 아니면 '' */
+  function folderIdFromUrl(url) {
+    var m = String(url || '').match(/\/folders\/([\w-]+)/);
+    return m ? m[1] : '';
+  }
+
+  /**
+   * 수정본 올리기: 이 폴더가 (고른 디자이너의) 완료된 요청의 N열 폴더인지 — 아무 폴더에나 올리지 못하게.
+   */
+  function isCompletedFolder(values, designerName, folderId) {
+    if (!folderId) return false;
+    return buildCompletedList(values, designerName).items.some(function (x) { return folderIdFromUrl(x.designFile) === folderId; });
+  }
+
   /** "2026. 11. 7" 등 → "2026-11-07" (문자열 비교로 날짜 순서를 맞추기 위함). 해석 불가면 '' */
   function dateKey(s) {
     var d = parseDate(s);
@@ -490,6 +504,8 @@ var CORE = (function () {
     VERSION: VERSION,
     EVENT_TYPES: EVENT_TYPES,
     buildCompletedList: buildCompletedList,
+    folderIdFromUrl: folderIdFromUrl,
+    isCompletedFolder: isCompletedFolder,
     listDesigners: listDesigners,
     resolveDesigner: resolveDesigner,
     dateKey: dateKey,

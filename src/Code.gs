@@ -3,7 +3,7 @@
  * 시트/드라이브 접근은 여기서만 하고, 해석 로직은 Core.gs 에 맡긴다.
  */
 // 배포 버전 — Core.gs 의 VERSION, Index.html 의 CLIENT_VERSION 과 항상 같게
-var CODE_VERSION = '2026.11.28-9';
+var CODE_VERSION = '2026.12.01-1';
 
 function doGet(e) {
   // PWA 연결 다리: 웹앱URL?bridge=1 — PWA 화면 안에 숨은 iframe 으로 뜬다
@@ -150,6 +150,26 @@ function apiPrepareUpload(key, files, designer) {
   } finally {
     lock.releaseLock();
   }
+}
+
+/**
+ * 클라이언트(완료 탭 → 수정본 올리기): 완료된 요청 폴더에 수정본을 올리기 직전.
+ * 같은 이름은 새 버전으로 교체(링크 그대로), 새 이름은 추가. 시트는 건드리지 않는다.
+ * 완료된 요청의 N열 폴더가 아니면 거절 (아무 폴더에나 올리지 못하게).
+ */
+function apiPrepareRevision(folderId, files, designer) {
+  var cfg = getConfig();
+  var values = readSheet_(cfg).values;
+  if (!CORE.isCompletedFolder(values, designerFor_(cfg, values, designer), folderId)) {
+    throw new Error('완료된 요청의 폴더가 아닙니다. 완료 탭을 새로고침한 뒤 다시 시도해 주세요.');
+  }
+  return {
+    targetId: folderId,
+    folderUrl: 'https://drive.google.com/drive/folders/' + folderId,
+    created: [],
+    plans: CORE.planUploads(files || [], listFiles_(folderId)),
+    token: ScriptApp.getOAuthToken()
+  };
 }
 
 // ───────────────────────── 4단계: 시트 완료 기입 ─────────────────────────

@@ -10,7 +10,7 @@
  *  ③ 탐색기 우클릭 → 연결 프로그램 → 팝업 업로드 (File Handling) → 어느 요청에 올릴지 고르기
  */
 // 서버(Code.gs·Core.gs) 버전과 같아야 한다 — tests/version.test.js 가 검사
-var CLIENT_VERSION = '2026.11.28-9';
+var CLIENT_VERSION = '2026.12.01-1';
 var DRIVE_UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files';
 var PARALLEL = 3;
 var ALLOWED = /\.(jpe?g|png)$/i;
@@ -421,6 +421,16 @@ function loadDone() {
     });
 }
 
+// 완료 탭 검색 — 메신저로 "잠실 인쇄용 수정해 주세요"가 오면 바로 찾게 (지점·키워드·국가·용도·이벤트)
+var doneQuery = '';
+function matchQuery(x) {
+  // 띄어 쓴 단어마다 따로 찾고 모두 들어 있어야 (예: "잠실 인쇄" → 잠실 AND 인쇄)
+  var terms = doneQuery.trim().toLowerCase().split(/\s+/).filter(String);
+  if (!terms.length) return true;
+  var hay = [x.branch, x.branchFolder, x.keyword, x.country, x.purpose, x.eventName].join(' ').replace(/\s+/g, '').toLowerCase();
+  return terms.every(function (t) { return hay.indexOf(t) >= 0; });
+}
+
 function renderDone(d) {
   var shown = visibleTasks(d.items);
   var mins = shown.reduce(function (s, x) { return s + (x.minutes || 0); }, 0);
@@ -435,12 +445,25 @@ function renderDone(d) {
   var fbox = filterCard(d.items, shown.length);
   if (fbox) lead.appendChild(fbox);
 
+  // 검색창은 다시 그리지 않고 목록만 갱신 (입력 중 커서가 사라지지 않게)
+  var search = el('input', { type: 'search', cls: 'done-search', placeholder: '지점·키워드로 찾기 (예: 잠실 인쇄)', 'aria-label': '완료 요청 검색' });
+  search.value = doneQuery;
+  search.addEventListener('input', function () { doneQuery = search.value; renderDoneList(d); });
+  lead.appendChild(el('div', { cls: 'done-tools' }, [search,
+    el('span', { cls: 'hint', text: '수정 요청이 오면 요청을 누르거나 수정본을 끌어다 놓으세요. 같은 이름은 새 버전으로 교체됩니다.' })]));
+  renderDoneList(d);
+  $('problems').hidden = true;
+}
+
+function renderDoneList(d) {
+  var shown = visibleTasks(d.items).filter(matchQuery);
   var list = $('list');
   list.innerHTML = '';
   if (!d.items.length) {
     list.appendChild(el('div', { cls: 'state', text: '최근 ' + d.days + '일 동안 완료한 요청이 없습니다.' }));
   } else if (!shown.length) {
-    list.appendChild(el('div', { cls: 'state', text: '필터에 맞는 완료 요청이 없습니다. 위의 칩을 다시 눌러 필터를 풀어 주세요.' }));
+    list.appendChild(el('div', { cls: 'state', text: doneQuery ? '"' + doneQuery + '"에 맞는 완료 요청이 없습니다. 더 오래된 요청이면 아래 [더 보기]를 눌러 주세요.'
+      : '필터에 맞는 완료 요청이 없습니다. 위의 칩을 다시 눌러 필터를 풀어 주세요.' }));
   } else {
     var ul = el('ul', { cls: 'reqs' });
     shown.forEach(function (x) { ul.appendChild(doneRowEl(x)); });
@@ -449,14 +472,16 @@ function renderDone(d) {
   var more = el('button', { cls: 'btn', type: 'button', text: DONE_STEP + '일 더 보기' });
   more.addEventListener('click', function () { doneDays += DONE_STEP; more.disabled = true; more.textContent = '불러오는 중…'; loadDone(); });
   list.appendChild(el('div', { cls: 'more-row' }, [more]));
-  $('problems').hidden = true;
+  markActive();
 }
 
 function doneRowEl(x) {
-  var link = /^https:\/\//.test(x.designFile || '')
+  var hasFolder = !!folderIdOf(x);
+  var link = hasFolder
     ? el('a', { cls: 'open-folder', href: x.designFile, target: '_blank', rel: 'noopener', text: '폴더 열기' })
     : el('span', { cls: 'path', text: '폴더 링크 없음' });
-  return el('li', { cls: 'req drow', style: '--shade:' + SHADE[x.country], title: x.uploadDate + ' 업로드' }, [
+  var li = el('li', { cls: 'req drow' + (hasFolder ? '' : ' no-folder'), 'data-key': x.key, tabindex: hasFolder ? '0' : '-1',
+    style: '--shade:' + SHADE[x.country], title: hasFolder ? '눌러서 수정본 올리기 (이미지를 끌어다 놓아도 됨)' : 'N열에 폴더 링크가 없어 수정본을 올릴 수 없습니다' }, [
     el('div', null, [el('span', { cls: 'date', text: shortDate(x.uploadDate) }), el('span', { cls: 'country', text: x.country })]),
     el('div', { style: 'min-width:0' }, [
       el('div', { cls: 'title' }, [
@@ -469,7 +494,15 @@ function doneRowEl(x) {
     el('div', { cls: 'where' }, [
       el('span', { cls: 'mins', text: x.minutes != null ? x.minutes + '분' : '소요시간 없음' }), link])
   ]);
+  if (hasFolder) {
+    li.addEventListener('click', function (e) { if (!e.target.closest('a')) openRevision(x); });
+    li.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target === li) openRevision(x); });
+  }
+  return li;
 }
+
+function folderIdOf(x) { var m = String((x && x.designFile) || '').match(/\/folders\/([\w-]+)/); return m ? m[1] : ''; }
+function doneByKey(key) { return doneData && doneData.items.filter(function (x) { return x.key === key; })[0]; }
 
 function showView(v) {
   if (view === v) return;
@@ -556,9 +589,61 @@ function remember(folderId, name, id) {
   if (folderId && name && id) (knownFiles[folderId] = knownFiles[folderId] || {})[name] = id;
 }
 
-/** 파일은 올렸는데 아직 시트에 완료 처리를 안 한 상태 */
+/** 파일은 올렸는데 아직 시트에 완료 처리를 안 한 상태 (수정본 모드는 시트 기록이 없으므로 해당 없음) */
 function pendingCompletion() {
-  return !!panel && !panel.completed && panel.items.some(function (it) { return it.state === 'done'; });
+  return !!panel && panel.mode !== 'revise' && !panel.completed && panel.items.some(function (it) { return it.state === 'done'; });
+}
+
+/**
+ * 수정본 올리기 (완료 탭): 완료된 요청의 폴더에 같은 이름으로 올려 새 버전으로 교체. 시트는 건드리지 않는다.
+ * 수정 요청은 메신저로 오고, 원본과 같은 파일명으로 작업한다는 실제 방식에 맞춤.
+ */
+function openRevision(x, files) {
+  var folderId = folderIdOf(x);
+  if (!folderId) return;
+  if (panel && panel.busy) return;
+  if (panel && panel.mode === 'revise' && panel.targetId === folderId) { if (files && files.length) addFiles(files); return; }
+  if (pendingCompletion()) { warnPending(); return; }
+  panel = { mode: 'revise', task: x, items: [], existing: Object.assign({}, knownFiles[folderId] || {}), busy: false,
+            uploadedAny: panel ? panel.uploadedAny : false, targetId: folderId, completed: false };
+  var chip = $('dlgBadge');
+  chip.textContent = x.country; chip.style.setProperty('--shade', SHADE[x.country]);
+  $('dlgTitle').textContent = '수정본 · ' + (x.branchFolder || x.branch) + ' ' + x.purpose;
+  $('dlgKw').textContent = x.keyword;
+  var box = $('dlgPath');
+  box.innerHTML = '';
+  box.appendChild(el('div', { cls: 'path' }, [el('span', { text: '완료된 요청 폴더' }),
+    el('a', { href: x.designFile, target: '_blank', rel: 'noopener', text: '폴더 열기' })]));
+  var grid = el('div', { cls: 'existing', id: 'existingGrid' }, [el('span', { cls: 'hint', text: '폴더의 파일을 불러오는 중…' })]);
+  box.appendChild(grid);
+  notice('info', '원본과 같은 이름의 파일은 새 버전으로 교체됩니다 (드라이브 링크는 그대로, 이전 버전은 드라이브에 남음). 시트는 바뀌지 않습니다.');
+  $('files').innerHTML = '';
+  call('apiListFiles', folderId).then(function (fs) {
+    if (!panel || panel.task !== x) return;
+    fs.forEach(function (f) { remember(folderId, f.name, f.id); panel.existing[f.name] = f.id; });
+    renderExisting(fs);
+    relabel();
+  }).catch(function (e) { grid.innerHTML = ''; grid.appendChild(el('span', { cls: 'hint', text: '폴더 파일을 불러오지 못했습니다: ' + e.message })); });
+  $('drawer').hidden = false;
+  document.body.classList.add('drawer-open');
+  markActive();
+  if (files && files.length) addFiles(files); else renderPanel();
+}
+
+/** 수정본 서랍: 폴더에 지금 있는 파일 (썸네일 + 이름). 교체될 파일은 표시 */
+function renderExisting(fs) {
+  var grid = $('existingGrid');
+  if (!grid) return;
+  grid.innerHTML = '';
+  if (!fs.length) { grid.appendChild(el('span', { cls: 'hint', text: '폴더가 비어 있습니다.' })); return; }
+  var replacing = {};
+  panel.items.forEach(function (it) { if (it.action === 'overwrite' && it.state !== 'error') replacing[it.file.name] = true; });
+  fs.sort(function (a, b) { return a.name.localeCompare(b.name, 'ko', { numeric: true }); }).forEach(function (f) {
+    var img = el('img', { src: 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(f.id) + '&sz=w160', alt: '', loading: 'lazy' });
+    img.addEventListener('error', function () { img.replaceWith(el('span', { cls: 'noimg', text: 'IMG' })); });
+    grid.appendChild(el('figure', { cls: replacing[f.name] ? 'replacing' : '', title: f.name }, [img, el('figcaption', { text: f.name })]));
+  });
+  panel.existingList = fs;
 }
 /** 완료 처리 없이 떠나려 할 때: 막고 안내 (한 번 더 누르면 "완료 없이 닫기") */
 function warnPending() {
@@ -650,8 +735,11 @@ function relabel() {
   renderPanel();
 }
 
+/** 같은 자리에 후보 폴더가 여러 개라 업로드를 막아야 하는지 (수정본 모드는 폴더가 정해져 있어 해당 없음) */
+function isAmbiguous() { return !!(panel && panel.task.resolved && panel.task.resolved.status === 'ambiguous'); }
+
 function addFiles(fileList) {
-  if (!panel || panel.busy || panel.completed || panel.task.resolved.status === 'ambiguous') return;
+  if (!panel || panel.busy || panel.completed || isAmbiguous()) return;
   Array.prototype.forEach.call(fileList, function (f) { panel.items.push({ file: f, state: 'wait', progress: 0 }); });
   panel.items.sort(function (a, b) { return a.file.name.localeCompare(b.file.name, 'ko', { numeric: true }); });
   relabel();
@@ -661,8 +749,9 @@ function renderPanel() {
   if (!panel) return;
   var ul = $('files');
   ul.innerHTML = '';
+  var revise = panel.mode === 'revise';
   panel.items.forEach(function (it, idx) {
-    var tagText = { create: '새 파일', overwrite: '새 버전', reject: '제외' }[it.action] || '';
+    var tagText = (revise ? { create: '추가', overwrite: '교체', reject: '제외' } : { create: '새 파일', overwrite: '새 버전', reject: '제외' })[it.action] || '';
     var stateText = it.state === 'uploading' ? Math.round(it.progress * 100) + '%'
       : it.state === 'done' ? '완료' : it.state === 'error' ? (it.error || '실패')
       : it.action === 'reject' ? it.reason : '대기';
@@ -671,8 +760,10 @@ function renderPanel() {
     var rm = el('button', { cls: 'rm', type: 'button', title: '목록에서 빼기', 'aria-label': it.file.name + ' 빼기', text: '×' });
     rm.disabled = panel.busy || it.state === 'done';
     rm.addEventListener('click', function () { panel.items.splice(idx, 1); relabel(); });
+    // 올릴 이미지 미리보기 (내 PC 파일이라 바로 보임) — 맞는 이미지인지 눈으로 확인
+    if (!it.thumb && /^image\//.test(it.file.type || '')) { try { it.thumb = URL.createObjectURL(it.file); } catch (e) { it.thumb = ''; } }
     ul.appendChild(el('li', null, [
-      el('span', { cls: 'fname', text: it.file.name, title: it.file.name }),
+      el('span', { cls: 'fname', title: it.file.name }, [it.thumb ? el('img', { cls: 'fthumb', src: it.thumb, alt: '' }) : null, it.file.name]),
       el('span', { cls: 'fsize', text: fmtSize(it.file.size) }),
       el('span', { cls: 'tag ' + it.action, text: tagText }),
       stateEl, rm
@@ -683,21 +774,26 @@ function renderPanel() {
   var done = panel.items.filter(function (it) { return it.state === 'done'; }).length;
   var failed = panel.items.filter(function (it) { return it.state === 'error'; }).length;
   var ow = todo.filter(function (it) { return it.action === 'overwrite'; }).length;
+  var add = todo.length - ow;
   var info = [];
-  if (todo.length) info.push('올릴 파일 ' + todo.length + '개' + (ow ? ' (새 버전 ' + ow + ')' : ''));
+  if (todo.length) info.push(revise ? '교체 ' + ow + '개' + (add ? ', 추가 ' + add + '개' : '')
+    : '올릴 파일 ' + todo.length + '개' + (ow ? ' (새 버전 ' + ow + ')' : ''));
   if (done) info.push('완료 ' + done);
   if (failed) info.push('실패 ' + failed);
   $('dlgInfo').textContent = info.join(', ');
 
   renderComplete(todo.length, done, failed);
 
-  var amb = panel.task.resolved.status === 'ambiguous';
+  var amb = isAmbiguous();
   var btn = $('dlgUpload');
   btn.disabled = panel.busy || panel.completed || !todo.length || amb;
-  // 어느 폴더로 가는지 버튼에 바로 표시 — "인쇄용 폴더에 3개 올리기"
+  // 어느 폴더로 / 무엇을 하는지 버튼에 바로 표시 — "인쇄용 폴더에 3개 올리기", "교체 3개 올리기"
   btn.textContent = panel.busy && !panel.completing ? '올리는 중…'
     : failed ? '실패한 파일 다시 올리기'
-    : todo.length ? panel.task.purpose + ' 폴더에 ' + todo.length + '개 올리기' : '업로드';
+    : !todo.length ? '업로드'
+    : revise ? (ow ? '교체 ' + ow + '개' : '') + (ow && add ? ' · ' : '') + (add ? '추가 ' + add + '개' : '') + ' 올리기'
+    : panel.task.purpose + ' 폴더에 ' + todo.length + '개 올리기';
+  if (revise && panel.existingList) renderExisting(panel.existingList); // 교체될 원본 표시 갱신
   $('dlgCancel').disabled = panel.busy;
   $('dlgCancel').textContent = panel.closeArmed && pendingCompletion() ? '완료 없이 닫기' : '닫기';
   $('dlgClose').disabled = panel.busy;
@@ -707,6 +803,7 @@ function renderPanel() {
 /** 완료 처리: 파일이 1개 이상 올라간 뒤 표시, 남은/실패 파일이 없어야 버튼 활성 */
 function renderComplete(remaining, done, failed) {
   var box = $('complete');
+  if (panel.mode === 'revise') { box.hidden = true; return; } // 수정본은 시트 기록 없음
   box.hidden = !done && !panel.completed;
   renderNext();
   if (box.hidden) return;
@@ -806,7 +903,10 @@ function startUpload() {
   renderPanel();
 
   var metas = todo.map(function (it) { return { name: it.file.name, size: it.file.size }; });
-  call('apiPrepareUpload', p.task.key, metas, chosenDesigner).then(function (prep) {
+  var prepCall = p.mode === 'revise'
+    ? call('apiPrepareRevision', p.targetId, metas, chosenDesigner)   // 수정본: 완료된 요청 폴더 (서버가 다시 확인)
+    : call('apiPrepareUpload', p.task.key, metas, chosenDesigner);
+  prepCall.then(function (prep) {
     var known = knownFiles[prep.targetId] || {};
     prep.plans.forEach(function (plan, i) {
       var it = todo[i];
@@ -834,7 +934,8 @@ function startUpload() {
       return uploadOne(it, prep.targetId, prep.token)
         .then(function (res) {
           it.state = 'done'; it.progress = 1;
-          if (it.action === 'create' && res && res.id) { p.existing[it.file.name] = res.id; it.fileId = res.id; remember(prep.targetId, it.file.name, res.id); }
+          if (it.action === 'create' && res && res.id) { p.existing[it.file.name] = res.id; it.fileId = res.id; remember(prep.targetId, it.file.name, res.id);
+            if (p.existingList && !p.existingList.some(function (f) { return f.name === it.file.name; })) p.existingList.push({ id: res.id, name: it.file.name }); }
           p.uploadedAny = true;
         })
         .catch(function (e) { it.state = 'error'; it.error = e.message; })
@@ -906,7 +1007,7 @@ function shortErr(tx) { try { var m = JSON.parse(tx).error.message; return m ? '
 // ───────────────────────── 끌어다 놓기 (①② ) ─────────────────────────
 var dragDepth = 0;
 function hasFiles(e) { return e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') >= 0; }
-function rowAt(e) { return e.target.closest && e.target.closest('.req:not(.drow)'); } // 완료 행에는 놓을 수 없음
+function rowAt(e) { return e.target.closest && e.target.closest('.req:not(.no-folder)'); } // 할 일 행 = 업로드, 완료 행 = 수정본 (폴더 링크 없는 완료 행 제외)
 function clearTargets() { Array.prototype.forEach.call(document.querySelectorAll('.req.drop-target'), function (r) { r.classList.remove('drop-target'); }); }
 function taskByKey(key) { return current && current.tasks.filter(function (t) { return t.key === key; })[0]; }
 
@@ -937,7 +1038,8 @@ window.addEventListener('drop', function (e) {
   var row = rowAt(e);
   if (row) {                                   // ① 요청 행 위
     var t = taskByKey(row.getAttribute('data-key'));
-    if (t) { cancelPick(); openPanel(t, files); }
+    if (row.classList.contains('drow')) { var x = doneByKey(row.getAttribute('data-key')); if (x) openRevision(x, files); } // 완료 행 → 수정본
+    else if (t) { cancelPick(); openPanel(t, files); }
   } else if (panel && !panel.completed) {      // ② 서랍이 열려 있으면 어디든
     addFiles(files);
   } else if (current) {                        // 빈 곳 → 요청 고르기 (완료 탭이었다면 할 일 탭으로)

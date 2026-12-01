@@ -49,8 +49,8 @@ button, input { font: inherit; color: inherit; }
 .tab-count:empty { display: none; }
 .tab[aria-selected="true"] .tab-count { color: var(--rose); }
 /* 완료 탭 행: 클릭·놓기 대상이 아님 */
-.req.drow { cursor: default; }
-.req.drow:hover { background: none; }
+.req.drow { cursor: pointer; }                      /* 완료 행: 눌러서 수정본 올리기 */
+.req.drow.no-folder { cursor: default; } .req.drow.no-folder:hover { background: none; }
 .where .mins { display: inline-block; font-size: 12.5px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; margin-right: 10px; }
 .open-folder { display: inline-flex; align-items: center; height: 26px; padding: 0 12px; border-radius: 999px; background: var(--rose-soft);
                color: var(--rose-deep); font-size: 12.5px; font-weight: 700; text-decoration: none; white-space: nowrap; }
@@ -207,7 +207,8 @@ body.dragging .req.drop-target .where { visibility: hidden; }
 .files li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto 110px 20px; gap: 8px; align-items: center;
             padding: 7px 12px; border-bottom: 1px solid var(--line); font-size: 13px; }
 .files li:last-child { border-bottom: 0; }
-.fname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.fthumb { flex: none; width: 30px; height: 30px; border-radius: 5px; object-fit: cover; background: #f1edf3; }
 .fsize { color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
 .tag { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; white-space: nowrap; }
 .tag.create { color: var(--sage); background: var(--sage-soft); }
@@ -285,3 +286,21 @@ body.dragging .req.drop-target .where { visibility: hidden; }
 .sheet-btn { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 14px 0 11px; border: 1px solid #cfe5d6;
              border-radius: 999px; background: #f1f8f3; color: #1e5e38; font-size: 13px; font-weight: 700; text-decoration: none; white-space: nowrap; }
 .sheet-btn:hover { background: #e4f2e8; border-color: #b4d9c0; }
+
+/* 완료 탭: 검색 + 안내 */
+.done-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: -4px 0 14px; }
+.done-search { flex: 0 1 300px; min-width: 0; height: 34px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px;
+               background: var(--surface); font-family: inherit; font-size: 13px; }
+.done-search:focus { border-color: var(--rose); outline: none; box-shadow: 0 0 0 3px var(--rose-glow); }
+.done-tools .hint { flex: 1 1 260px; font-size: 12px; color: var(--muted); }
+
+/* 수정본 서랍: 폴더에 지금 있는 파일 (교체될 원본은 로즈 테두리) */
+.existing { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; margin: -4px 0 12px; }
+.existing .hint { grid-column: 1 / -1; font-size: 12px; color: var(--muted); }
+.existing figure { margin: 0; border: 1px solid var(--line); border-radius: var(--radius-s); overflow: hidden; background: #faf8fb; }
+.existing figure.replacing { border-color: var(--rose); box-shadow: 0 0 0 2px var(--rose-glow); }
+.existing img, .existing .noimg { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; background: #f1edf3; }
+.existing .noimg { display: grid; place-items: center; font-size: 11px; font-weight: 700; color: var(--faint); }
+.existing figcaption { font-size: 11px; padding: 3px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.existing figure.replacing figcaption { color: var(--rose-deep); font-weight: 700; }
+.existing figure.replacing figcaption::before { content: "교체 "; }

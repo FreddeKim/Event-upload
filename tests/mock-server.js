@@ -68,6 +68,7 @@ Object.defineProperty(google.script, 'run', { get: function () {
     apiGetCompleted: function (days, d) { api('GET', '/api/completed?days=' + (days || 30) + '&designer=' + encodeURIComponent(d || '')); },
     apiListFiles: function (id) { api('GET', '/api/files?id=' + encodeURIComponent(id || '')); },
     apiPrepareUpload: function (key, metas, d) { api('POST', '/api/prepare', { key: key, metas: metas, designer: d }); },
+    apiPrepareRevision: function (folderId, metas, d) { api('POST', '/api/prepare-revision', { folderId: folderId, metas: metas, designer: d }); },
     apiComplete: function (key, folderId, minutes, d) { api('POST', '/api/complete', { key: key, folderId: folderId, minutes: minutes, designer: d }); }
   };
   return r;
@@ -167,6 +168,15 @@ async function handler(req, res) {
   }
   if (req.method === 'GET' && url.pathname === '/api/files') { await delay(100); return send(200, listed(url.searchParams.get('id'))); }
 
+  // 수정본: 실제 apiPrepareRevision 과 같이 완료된 요청 폴더인지 확인 후 같은 이름 = 새 버전
+  if (req.method === 'POST' && url.pathname === '/api/prepare-revision') {
+    const { folderId, metas, designer } = await json();
+    await delay(200);
+    const who = CORE.resolveDesigner(sheet, designer || '', '', {}, DESIGNER);
+    if (!CORE.isCompletedFolder(sheet, who, folderId)) return send(200, { error: '완료된 요청의 폴더가 아닙니다. 완료 탭을 새로고침한 뒤 다시 시도해 주세요.' });
+    return send(200, { targetId: folderId, folderUrl: 'https://drive.google.com/drive/folders/' + folderId, created: [],
+      plans: CORE.planUploads(metas || [], listed(folderId)), token: 'MOCK_TOKEN' });
+  }
   if (req.method === 'POST' && url.pathname === '/api/prepare') {
     const { key, metas, designer } = await json();
     await delay(300);
