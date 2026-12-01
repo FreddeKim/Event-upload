@@ -450,7 +450,7 @@ function renderDone(d) {
   search.value = doneQuery;
   search.addEventListener('input', function () { doneQuery = search.value; renderDoneList(d); });
   lead.appendChild(el('div', { cls: 'done-tools' }, [search,
-    el('span', { cls: 'hint', text: '수정 요청이 오면 요청을 누르거나 수정본을 끌어다 놓으세요. 같은 이름은 새 버전으로 교체됩니다.' })]));
+    el('span', { cls: 'hint', text: '수정 작업 시 수정이미지를 끌어다 놓으세요.' })]));
   renderDoneList(d);
   $('problems').hidden = true;
 }
