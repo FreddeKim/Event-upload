@@ -303,8 +303,8 @@ function designerPicker(r) {
     sel.appendChild(o);
   });
   sel.addEventListener('change', function () {
-    if (panel && panel.busy) { sel.value = r.designer; return; }
-    closePanel();
+    // 완료 처리 전인 서랍이 있으면 디자이너를 바꾸지 않음 (한 번 막고 안내)
+    if (!closePanel()) { sel.value = r.designer; return; }
     chosenDesigner = sel.value;
     store('designer', chosenDesigner);
     current = null; doneData = null; doneStale = true;
@@ -548,9 +548,35 @@ function takePicked() { var f = picked; cancelPick(); return f; }
 // ───────────────────────── 업로드 서랍 ─────────────────────────
 var panel = null;
 
+// 이번 실행 중 올렸거나 확인한 파일: 폴더 ID → { 파일명: 파일 ID }
+// 드라이브 목록은 방금 올린 파일을 몇 초 늦게 보여줄 수 있어서, 서버만 믿으면 같은 이름을 "새 파일"로 또 만든다(중복).
+// 여기 기록된 파일은 무조건 "새 버전으로 덮어쓰기"로 처리한다.
+var knownFiles = {};
+function remember(folderId, name, id) {
+  if (folderId && name && id) (knownFiles[folderId] = knownFiles[folderId] || {})[name] = id;
+}
+
+/** 파일은 올렸는데 아직 시트에 완료 처리를 안 한 상태 */
+function pendingCompletion() {
+  return !!panel && !panel.completed && panel.items.some(function (it) { return it.state === 'done'; });
+}
+/** 완료 처리 없이 떠나려 할 때: 막고 안내 (한 번 더 누르면 "완료 없이 닫기") */
+function warnPending() {
+  panel.closeArmed = true;
+  notice('err', '올린 파일이 있는데 아직 시트에 완료 처리를 하지 않았습니다. 소요시간을 넣고 [완료 처리]를 눌러 주세요. ' +
+    '완료하지 않고 닫으려면 [완료 없이 닫기]를 한 번 더 누르세요.');
+  renderPanel();
+  if (!$('minutes').disabled) $('minutes').focus();
+}
+
 function openPanel(t, files) {
   if (panel && panel.busy) return;
-  panel = { task: t, items: [], existing: {}, busy: false, uploadedAny: panel ? panel.uploadedAny : false, targetId: null, completed: false };
+  // 같은 요청이 이미 열려 있으면 새로 열지 않고 파일만 추가 (서랍을 새로 열면 올린 기록이 사라져 중복 업로드로 이어짐)
+  if (panel && !panel.completed && panel.task.key === t.key) { if (files && files.length) addFiles(files); return; }
+  // 다른 요청으로 넘어가기 전에 지금 요청의 완료 처리부터 (완료 없이 떠나는 길은 "완료 없이 닫기" 버튼 하나뿐)
+  if (pendingCompletion()) { warnPending(); return; }
+  var known = (t.resolved && t.resolved.targetId && knownFiles[t.resolved.targetId]) || {};
+  panel = { task: t, items: [], existing: Object.assign({}, known), busy: false, uploadedAny: panel ? panel.uploadedAny : false, targetId: null, completed: false };
   $('minutes').value = '';
   var chip = $('dlgBadge');
   chip.textContent = t.country; chip.style.setProperty('--shade', SHADE[t.country]);
@@ -569,7 +595,10 @@ function openPanel(t, files) {
     notice('', '');
     call('apiListFiles', t.resolved.targetId).then(function (fs) {
       if (!panel || panel.task !== t) return;
-      fs.forEach(function (f) { if (!panel.existing[f.name]) panel.existing[f.name] = f.id; });
+      fs.forEach(function (f) {
+        remember(t.resolved.targetId, f.name, f.id);
+        if (!panel.existing[f.name]) panel.existing[f.name] = f.id;
+      });
       relabel();
     }).catch(function () { /* 미리보기용 — 업로드 때 서버가 다시 판정 */ });
   }
@@ -579,14 +608,22 @@ function openPanel(t, files) {
   if (files && files.length) addFiles(files); else renderPanel();
 }
 
-function closePanel() {
-  if (!panel || panel.busy) return;
+/**
+ * 서랍 닫기. 닫혔으면(또는 원래 없었으면) true.
+ * 완료 처리 전이면 막고 안내한다. 완료 없이 닫는 건 닫기 버튼으로 **두 번째** 눌렀을 때만 (byButton)
+ * — Esc·다른 요청 클릭·디자이너 변경 같은 다른 동작으로는 실수로 빠져나가지 않게.
+ */
+function closePanel(byButton) {
+  if (!panel) return true;
+  if (panel.busy) return false;
+  if (pendingCompletion() && !(byButton === true && panel.closeArmed)) { warnPending(); return false; }
   var reload = panel.uploadedAny;
   panel = null;
   $('drawer').hidden = true;
   document.body.classList.remove('drawer-open');
   markActive();
   if (reload) load();
+  return true;
 }
 
 function notice(kind, content) {
@@ -662,6 +699,7 @@ function renderPanel() {
     : failed ? '실패한 파일 다시 올리기'
     : todo.length ? panel.task.purpose + ' 폴더에 ' + todo.length + '개 올리기' : '업로드';
   $('dlgCancel').disabled = panel.busy;
+  $('dlgCancel').textContent = panel.closeArmed && pendingCompletion() ? '완료 없이 닫기' : '닫기';
   $('dlgClose').disabled = panel.busy;
   $('drop').classList.toggle('disabled', panel.busy || panel.completed || amb);
 }
@@ -769,10 +807,13 @@ function startUpload() {
 
   var metas = todo.map(function (it) { return { name: it.file.name, size: it.file.size }; });
   call('apiPrepareUpload', p.task.key, metas, chosenDesigner).then(function (prep) {
+    var known = knownFiles[prep.targetId] || {};
     prep.plans.forEach(function (plan, i) {
       var it = todo[i];
+      // 서버가 "새 파일"이라 해도, 이번 실행에서 이미 올린 같은 이름이면 그 파일의 새 버전으로 (드라이브 목록 지연 대비)
+      if (plan.action === 'create' && known[it.file.name]) { plan.action = 'overwrite'; plan.fileId = known[it.file.name]; }
       it.action = plan.action; it.fileId = plan.fileId; it.reason = plan.reason || '';
-      if (plan.action === 'overwrite') p.existing[it.file.name] = plan.fileId;
+      if (plan.action === 'overwrite') { p.existing[it.file.name] = plan.fileId; remember(prep.targetId, it.file.name, plan.fileId); }
     });
     p.targetId = prep.targetId;
     if (prep.created.length) {
@@ -793,7 +834,7 @@ function startUpload() {
       return uploadOne(it, prep.targetId, prep.token)
         .then(function (res) {
           it.state = 'done'; it.progress = 1;
-          if (it.action === 'create' && res && res.id) { p.existing[it.file.name] = res.id; it.fileId = res.id; }
+          if (it.action === 'create' && res && res.id) { p.existing[it.file.name] = res.id; it.fileId = res.id; remember(prep.targetId, it.file.name, res.id); }
           p.uploadedAny = true;
         })
         .catch(function (e) { it.state = 'error'; it.error = e.message; })
@@ -920,7 +961,7 @@ if ('launchQueue' in window) {
 $('refresh').addEventListener('click', function () { if (view === 'done') loadDone(); else load(); });
 $('tabTodo').addEventListener('click', function () { showView('todo'); });
 $('tabDone').addEventListener('click', function () { showView('done'); });
-$('settings').addEventListener('click', function () { toggleMenu(false); if (!panel || !panel.busy) { closePanel(); current = null; showSetup(); } });
+$('settings').addEventListener('click', function () { toggleMenu(false); if (closePanel()) { current = null; showSetup(); } });
 $('acct').addEventListener('click', function (e) { e.stopPropagation(); toggleMenu(); });
 $('acctMenu').addEventListener('click', function (e) { e.stopPropagation(); });
 document.addEventListener('click', function () { toggleMenu(false); });
@@ -930,8 +971,8 @@ $('menuGoogle').addEventListener('click', function () { toggleMenu(false); });
 window.addEventListener('focus', function () {
   if (bridge && (!account.checkedAt || Date.now() - account.checkedAt > RECHECK_MS)) checkAccount();
 });
-$('dlgClose').addEventListener('click', closePanel);
-$('dlgCancel').addEventListener('click', closePanel);
+$('dlgClose').addEventListener('click', function () { closePanel(true); });
+$('dlgCancel').addEventListener('click', function () { closePanel(true); });
 $('dlgUpload').addEventListener('click', startUpload);
 $('btnComplete').addEventListener('click', completeTask);
 $('btnNext').addEventListener('click', function () { if (panel && panel.next) openPanel(panel.next); });
@@ -948,3 +989,8 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 $('ver').textContent = 'v' + CLIENT_VERSION;
 chosenDesigner = store('designer'); // 이 PC에서 마지막으로 고른 디자이너
 connect();
+
+// 완료 처리 전에 앱 창을 닫으려 하면 브라우저가 한 번 확인
+window.addEventListener('beforeunload', function (e) {
+  if (pendingCompletion()) { e.preventDefault(); e.returnValue = ''; }
+});

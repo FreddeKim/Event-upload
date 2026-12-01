@@ -101,7 +101,9 @@ function pwaFile(p) {
 }
 
 const sessions = {};
-const session = { email: 'tester@daplan.com', loggedOut: false }; // 가짜 로그인 상태
+const session = { email: 'tester@daplan.com', loggedOut: false, listLagMs: 0 }; // 가짜 로그인 상태 · listLagMs: 드라이브 목록 지연 흉내
+// 실제 드라이브처럼 방금 만든 파일이 목록에 늦게 나타나는 상황 (중복 업로드 재현용)
+const listed = folderId => (files[folderId] || []).filter(f => !session.listLagMs || !f.at || Date.now() - f.at > session.listLagMs).map(f => ({ id: f.id, name: f.name }));
 const log = [];
 const failedOnce = new Set();
 let seq = 0;
@@ -163,7 +165,7 @@ async function handler(req, res) {
     const who = CORE.resolveDesigner(sheet, url.searchParams.get('designer') || '', '', {}, DESIGNER);
     return send(200, Object.assign(CORE.buildCompletedList(sheet, who, since), { days }));
   }
-  if (req.method === 'GET' && url.pathname === '/api/files') { await delay(100); return send(200, files[url.searchParams.get('id')] || []); }
+  if (req.method === 'GET' && url.pathname === '/api/files') { await delay(100); return send(200, listed(url.searchParams.get('id'))); }
 
   if (req.method === 'POST' && url.pathname === '/api/prepare') {
     const { key, metas, designer } = await json();
@@ -181,7 +183,7 @@ async function handler(req, res) {
     }
     return send(200, {
       targetId, folderUrl: 'https://drive.google.com/drive/folders/' + targetId, created,
-      plans: CORE.planUploads(metas || [], files[targetId] || []), token: 'MOCK_TOKEN',
+      plans: CORE.planUploads(metas || [], listed(targetId)), token: 'MOCK_TOKEN',
     });
   }
 
@@ -227,7 +229,7 @@ async function handler(req, res) {
       return send(500, { error: { message: '테스트용 실패' } });
     }
     const id = sess.fileId || ('NEWFILE_' + seq);
-    if (!sess.fileId) (files[sess.parent] = files[sess.parent] || []).push({ id, name: sess.name });
+    if (!sess.fileId) (files[sess.parent] = files[sess.parent] || []).push({ id, name: sess.name, at: Date.now() });
     log.push({ op: sess.method === 'PATCH' ? 'new-version' : 'create', id, name: sess.name, parent: sess.parent,
       bytes: body.length, contentType: req.headers['content-type'], at: Date.now() });
     return send(200, { id, name: sess.name || label });
