@@ -260,7 +260,7 @@ body.dragging .req.drop-target .where { visibility: hidden; }
 /* 상단: 좁아지면 덜 중요한 것부터 숨김 (디자이너명 → 버전 → 시트 링크 → 계정 이메일) — 줄바꿈은 하지 않는다 */
 @media (max-width: 1000px) { .who { display: none; } }
 @media (max-width: 800px) { .ver { display: none; } .top-in { gap: 6px; } .acct { max-width: 160px; } }
-@media (max-width: 600px) { #sheetLink { display: none; } .brand { font-size: 15px; } }
+@media (max-width: 600px) { .brand { font-size: 15px; } }
 @media (max-width: 460px) { .acct-name { display: none; } .acct { padding: 9px; } }
 /* 창 자체가 좁으면 서랍이 목록을 밀지 않고 위에 덮는다 */
 @media (max-width: 760px) {
@@ -274,3 +274,8 @@ body.dragging .req.drop-target .where { visibility: hidden; }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+
+/* 협업 시트 열기: 요약 줄의 버튼 (시트 초록 아이콘으로 바로 알아보게) */
+.sheet-btn { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 14px 0 11px; border: 1px solid #cfe5d6;
+             border-radius: 999px; background: #f1f8f3; color: #1e5e38; font-size: 13px; font-weight: 700; text-decoration: none; white-space: nowrap; }
+.sheet-btn:hover { background: #e4f2e8; border-color: #b4d9c0; }

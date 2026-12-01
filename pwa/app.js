@@ -314,10 +314,19 @@ function designerPicker(r) {
   return sel;
 }
 
+/** 협업 시트 열기 — 작업 중 시선이 머무는 요약 줄에 둔다 (상단 구석의 흐린 링크는 잘 안 보였음) */
+function sheetButton(url) {
+  if (!url) return null;
+  var icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  icon.setAttribute('viewBox', '0 0 16 16'); icon.setAttribute('width', '15'); icon.setAttribute('height', '15'); icon.setAttribute('aria-hidden', 'true');
+  icon.innerHTML = '<rect x="1.5" y="1.5" width="13" height="13" rx="2.5" fill="#188038"/>' +
+    '<path d="M4 6h8M4 9h8M4 12h8M7.5 6v6" stroke="#fff" stroke-width="1.2" fill="none"/>';
+  return el('a', { cls: 'sheet-btn', href: url, target: '_blank', rel: 'noopener', title: '협업 시트를 새 탭에서 열기' }, [icon, '협업 시트 열기']);
+}
+
 function render(r) {
   renderVersion(r.versions);
   $('who').textContent = r.designer + ' 디자이너';
-  $('sheetLink').href = r.sheetUrl; $('sheetLink').hidden = false;
   $('todoCount').textContent = r.tasks.length;
   if (view !== 'todo') return; // 완료 탭을 보고 있으면 목록은 그리지 않음 (탭으로 돌아올 때 그림)
 
@@ -328,7 +337,7 @@ function render(r) {
   var h1 = el('h1');
   h1.appendChild(document.createTextNode(r.tasks.length ? '남은 요청 ' : '남은 요청이 없습니다'));
   if (r.tasks.length) { h1.appendChild(el('b', { text: String(r.tasks.length) })); h1.appendChild(document.createTextNode('건')); }
-  var head = el('div', { cls: 'lead' }, [h1, designerPicker(r),
+  var head = el('div', { cls: 'lead' }, [h1, designerPicker(r), sheetButton(r.sheetUrl),
     el('span', { cls: 'meta', text: '제외: 완료 ' + ex.done + ', 홈페이지 ' + ex.homepage + ', 다른 디자이너 ' + ex.otherDesigner + ' (' + r.loadedAt + ' 기준)' })]);
   var lead = $('lead');
   lead.innerHTML = '';
@@ -421,7 +430,7 @@ function renderDone(d) {
   h1.appendChild(document.createTextNode('건'));
   var lead = $('lead');
   lead.innerHTML = '';
-  lead.appendChild(el('div', { cls: 'lead' }, [h1,
+  lead.appendChild(el('div', { cls: 'lead' }, [h1, current ? sheetButton(current.sheetUrl) : null,
     el('span', { cls: 'meta', text: (current ? current.designer + ' 디자이너 · ' : '') + '업로드일 ' + (d.since || '') + ' 이후 · 소요시간 합계 ' + fmtMinutes(mins) + (filterCount() ? ' (필터 기준)' : '') })]));
   var fbox = filterCard(d.items, shown.length);
   if (fbox) lead.appendChild(fbox);
