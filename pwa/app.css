@@ -17,6 +17,7 @@
   --err: #b3261e;  --err-soft: #fbe9e7;
   --sh-jp: #d2647a; --sh-cn: #d98b4e; --sh-th: #6e9b7e; --sh-tw: #6f86c6; --sh-en: #9a7bc0;
   --radius-s: 6px; --radius-m: 10px; --radius-l: 16px;
+  --content: 1080px;           /* 본문 최대 폭 — 넓은 화면에서 가운데 정렬 */
   --drawer: min(460px, 46vw);  /* 좁은 앱 창에서도 목록 자리를 남긴다 */
   font-family: "SUIT Variable", "SUIT", "Pretendard", "Malgun Gothic", system-ui, sans-serif;
 }
@@ -31,7 +32,7 @@ button, input { font: inherit; color: inherit; }
 /* ── 상단 ── */
 .top { position: sticky; top: 0; z-index: 5; background: rgba(247, 245, 248, .92); backdrop-filter: blur(8px);
        border-bottom: 1px solid var(--line); }
-.top-in { display: flex; align-items: center; gap: 14px; padding: 12px 28px 0; }
+.top-in { display: flex; align-items: center; gap: 14px; padding: 12px 28px 0; max-width: calc(var(--content) + 56px); margin: 0 auto; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 16px; letter-spacing: -.01em; white-space: nowrap; flex: none; }
 .top-in > * { white-space: nowrap; flex: none; }
 .top-in > .spacer { flex: 1; min-width: 0; }
@@ -39,7 +40,7 @@ button, input { font: inherit; color: inherit; }
 .spacer { flex: 1; }
 .who { color: var(--muted); font-size: 12.5px; }
 .ver { color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; }
-.tabs { display: flex; gap: 22px; padding: 8px 28px 0; }
+.tabs { display: flex; gap: 22px; padding: 8px 28px 0; max-width: calc(var(--content) + 56px); margin: 0 auto; }
 .tab { border: 0; background: none; padding: 8px 0 10px; color: var(--muted); font-weight: 600; cursor: pointer;
        border-bottom: 2px solid transparent; }
 .tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--rose); }
@@ -68,7 +69,10 @@ button, input { font: inherit; color: inherit; }
 /* ── 본문 ── */
 main { padding: 22px 28px 60px; transition: padding-right .25s ease; }
 body.drawer-open main { padding-right: calc(var(--drawer) + 28px); }
-.wrap { max-width: 1040px; container-type: inline-size; } /* 목록은 창 폭이 아니라 '남은 자리' 폭에 맞춰 배치 */
+/* 넓은 화면: 상단 바·본문을 같은 폭(--content)으로 묶어 가운데. 서랍이 열리면 상단 바도 남은 자리 기준으로 */
+.top { transition: padding-right .25s ease; }
+body.drawer-open .top { padding-right: var(--drawer); }
+.wrap { max-width: var(--content); margin: 0 auto; container-type: inline-size; } /* 목록은 창 폭이 아니라 '남은 자리' 폭에 맞춰 배치 */
 .branch, .purpose, .event, .status, .shade { white-space: nowrap; }
 
 .lead { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin: 0 0 16px; } /* 제목·디자이너 선택·시트 버튼 세로 가운데 정렬 */
@@ -267,6 +271,7 @@ body.dragging .req.drop-target .where { visibility: hidden; }
 @media (max-width: 760px) {
   :root { --drawer: 100vw; }
   body.drawer-open main { padding-right: 28px; }
+  body.drawer-open .top { padding-right: 0; } /* 서랍이 화면 전체를 덮으므로 상단 바는 그대로 */
 }
 @media (max-width: 560px) {
   .top-in, .tabs, main { padding-left: 16px; padding-right: 16px; }
