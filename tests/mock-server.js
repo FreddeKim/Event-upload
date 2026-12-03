@@ -200,6 +200,7 @@ async function handler(req, res) {
   // 실제 apiComplete 와 같은 순서: planCompletion → 기입 → verifyCompletion
   if (req.method === 'POST' && url.pathname === '/api/complete') {
     const { key, folderId, minutes, designer } = await json();
+    if (session.completeFailOnce) { session.completeFailOnce = false; return send(200, { error: '테스트용 시트 기록 실패' }); }
     await delay(300);
     const folderUrl = 'https://drive.google.com/drive/folders/' + folderId;
     try {
@@ -233,6 +234,7 @@ async function handler(req, res) {
     const sess = sessions[s[1]];
     if (!sess) return send(404, { error: { message: 'no session' } });
     const body = await readBody(req);
+    if (session.putDelayMs) await delay(session.putDelayMs); // 느린 업로드 흉내 (백그라운드 대기열 시험용)
     const label = sess.name || sess.fileId;
     if (/fail/.test(label) && !failedOnce.has(label)) {
       failedOnce.add(label);

@@ -10,7 +10,7 @@
  *  ③ 탐색기 우클릭 → 연결 프로그램 → 팝업 업로드 (File Handling) → 어느 요청에 올릴지 고르기
  */
 // 서버(Code.gs·Core.gs) 버전과 같아야 한다 — tests/version.test.js 가 검사
-var CLIENT_VERSION = '2026.12.01-1';
+var CLIENT_VERSION = '2026.12.03-1';
 var DRIVE_UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files';
 var PARALLEL = 3;
 var ALLOWED = /\.(jpe?g|png)$/i;
@@ -180,12 +180,13 @@ function load() {
   if (!current) setState('협업 시트와 드라이브 폴더를 확인하는 중…');
   return call('apiGetTasks', chosenDesigner)
     .then(function (r) {
-      $('refresh').disabled = false; current = r; render(r);
-      if (panel && panel.completed) pickNext();
+      $('refresh').disabled = false; current = r;
+      // 완료 처리가 끝난 요청은 시트에서 빠졌으니 대기열 기록도 행과 연결을 끊음 (목록에서 자연히 사라짐)
+      render(r);
     })
     .catch(function (e) {
-      $('refresh').disabled = false; setState('불러오지 못했습니다: ' + e.message, true);
-      if (panel && panel.completed) { panel.nextError = e.message; renderPanel(); }
+      $('refresh').disabled = false;
+      if (view === 'todo') setState('불러오지 못했습니다: ' + e.message, true);
     });
 }
 
@@ -375,7 +376,12 @@ function render(r) {
 }
 
 function rowEl(t) {
-  var li = el('li', { cls: 'req', 'data-key': t.key, tabindex: '0', style: '--shade:' + SHADE[t.country], title: t.uploadDate + ' 업로드' }, [
+  var job = jobFor(t.key);
+  // 올리는 중(또는 실패해 손봐야 하는) 요청: 상태·경로 대신 진행 상황, 다시 열거나 놓을 수 없음
+  var where = job
+    ? el('div', { cls: 'where' }, [el('span', { cls: 'status st-job' + (job.state === 'failed' ? ' st-fail' : ''), 'data-jobkey': t.key, text: jobRowText(job) })])
+    : el('div', { cls: 'where' }, [statusBadge(t.resolved), pathCell(t.resolved, 'div', true)]);
+  var li = el('li', { cls: 'req' + (job ? ' in-queue' : ''), 'data-key': t.key, tabindex: '0', style: '--shade:' + SHADE[t.country], title: job ? '올리는 중 — 아래 진행 상황에서 확인' : t.uploadDate + ' 업로드' }, [
     el('div', null, [el('span', { cls: 'date', text: shortDate(t.uploadDate) }), el('span', { cls: 'country', text: t.country })]),
     el('div', { style: 'min-width:0' }, [
       el('div', { cls: 'title' }, [
@@ -385,7 +391,7 @@ function rowEl(t) {
       ]),
       el('div', { cls: 'kw', text: t.keyword })
     ]),
-    el('div', { cls: 'where' }, [statusBadge(t.resolved), pathCell(t.resolved, 'div', true)])
+    where
   ]);
   li.addEventListener('click', function (e) {
     if (e.target.closest('a')) return;
@@ -578,7 +584,9 @@ function startPick(files) {
 function cancelPick() { picked = null; $('pickBar').innerHTML = ''; }
 function takePicked() { var f = picked; cancelPick(); return f; }
 
-// ───────────────────────── 업로드 서랍 ─────────────────────────
+// ───────────────────────── 업로드 서랍 (무엇을 올릴지 정하는 곳) ─────────────────────────
+// 서랍에서 이미지·소요시간을 정하고 [올리기]를 누르면 서랍은 바로 닫히고, 실제 업로드와 시트 완료 처리는
+// 아래 "업로드 대기열"이 뒤에서 한다 → 올라가는 동안 다른 요청을 계속 작업할 수 있다.
 var panel = null;
 
 // 이번 실행 중 올렸거나 확인한 파일: 폴더 ID → { 파일명: 파일 ID }
@@ -589,11 +597,6 @@ function remember(folderId, name, id) {
   if (folderId && name && id) (knownFiles[folderId] = knownFiles[folderId] || {})[name] = id;
 }
 
-/** 파일은 올렸는데 아직 시트에 완료 처리를 안 한 상태 (수정본 모드는 시트 기록이 없으므로 해당 없음) */
-function pendingCompletion() {
-  return !!panel && panel.mode !== 'revise' && !panel.completed && panel.items.some(function (it) { return it.state === 'done'; });
-}
-
 /**
  * 수정본 올리기 (완료 탭): 완료된 요청의 폴더에 같은 이름으로 올려 새 버전으로 교체. 시트는 건드리지 않는다.
  * 수정 요청은 메신저로 오고, 원본과 같은 파일명으로 작업한다는 실제 방식에 맞춤.
@@ -601,11 +604,8 @@ function pendingCompletion() {
 function openRevision(x, files) {
   var folderId = folderIdOf(x);
   if (!folderId) return;
-  if (panel && panel.busy) return;
   if (panel && panel.mode === 'revise' && panel.targetId === folderId) { if (files && files.length) addFiles(files); return; }
-  if (pendingCompletion()) { warnPending(); return; }
-  panel = { mode: 'revise', task: x, items: [], existing: Object.assign({}, knownFiles[folderId] || {}), busy: false,
-            uploadedAny: panel ? panel.uploadedAny : false, targetId: folderId, completed: false };
+  panel = { mode: 'revise', task: x, key: 'rev:' + folderId, items: [], existing: Object.assign({}, knownFiles[folderId] || {}), targetId: folderId };
   var chip = $('dlgBadge');
   chip.textContent = x.country; chip.style.setProperty('--shade', SHADE[x.country]);
   $('dlgTitle').textContent = '수정본 · ' + (x.branchFolder || x.branch) + ' ' + x.purpose;
@@ -618,26 +618,25 @@ function openRevision(x, files) {
   box.appendChild(grid);
   notice('info', '원본과 같은 이름의 파일은 새 버전으로 교체됩니다 (드라이브 링크는 그대로, 이전 버전은 드라이브에 남음). 시트는 바뀌지 않습니다.');
   $('files').innerHTML = '';
+  var mine = panel;
   call('apiListFiles', folderId).then(function (fs) {
-    if (!panel || panel.task !== x) return;
+    if (panel !== mine) return;
     fs.forEach(function (f) { remember(folderId, f.name, f.id); panel.existing[f.name] = f.id; });
     renderExisting(fs);
     relabel();
   }).catch(function (e) { grid.innerHTML = ''; grid.appendChild(el('span', { cls: 'hint', text: '폴더 파일을 불러오지 못했습니다: ' + e.message })); });
-  $('drawer').hidden = false;
-  document.body.classList.add('drawer-open');
-  markActive();
+  showDrawer();
   if (files && files.length) addFiles(files); else renderPanel();
 }
 
 /** 수정본 서랍: 폴더에 지금 있는 파일 (썸네일 + 이름). 교체될 파일은 표시 */
 function renderExisting(fs) {
   var grid = $('existingGrid');
-  if (!grid) return;
+  if (!grid || !panel) return;
   grid.innerHTML = '';
   if (!fs.length) { grid.appendChild(el('span', { cls: 'hint', text: '폴더가 비어 있습니다.' })); return; }
   var replacing = {};
-  panel.items.forEach(function (it) { if (it.action === 'overwrite' && it.state !== 'error') replacing[it.file.name] = true; });
+  panel.items.forEach(function (it) { if (it.action === 'overwrite') replacing[it.file.name] = true; });
   fs.sort(function (a, b) { return a.name.localeCompare(b.name, 'ko', { numeric: true }); }).forEach(function (f) {
     var img = el('img', { src: 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(f.id) + '&sz=w160', alt: '', loading: 'lazy' });
     img.addEventListener('error', function () { img.replaceWith(el('span', { cls: 'noimg', text: 'IMG' })); });
@@ -645,23 +644,18 @@ function renderExisting(fs) {
   });
   panel.existingList = fs;
 }
-/** 완료 처리 없이 떠나려 할 때: 막고 안내 (한 번 더 누르면 "완료 없이 닫기") */
-function warnPending() {
-  panel.closeArmed = true;
-  notice('err', '올린 파일이 있는데 아직 시트에 완료 처리를 하지 않았습니다. 소요시간을 넣고 [완료 처리]를 눌러 주세요. ' +
-    '완료하지 않고 닫으려면 [완료 없이 닫기]를 한 번 더 누르세요.');
-  renderPanel();
-  if (!$('minutes').disabled) $('minutes').focus();
-}
 
 function openPanel(t, files) {
-  if (panel && panel.busy) return;
-  // 같은 요청이 이미 열려 있으면 새로 열지 않고 파일만 추가 (서랍을 새로 열면 올린 기록이 사라져 중복 업로드로 이어짐)
-  if (panel && !panel.completed && panel.task.key === t.key) { if (files && files.length) addFiles(files); return; }
-  // 다른 요청으로 넘어가기 전에 지금 요청의 완료 처리부터 (완료 없이 떠나는 길은 "완료 없이 닫기" 버튼 하나뿐)
-  if (pendingCompletion()) { warnPending(); return; }
+  // 이미 올리는 중인 요청이면 서랍을 다시 열지 않음 (같은 요청을 두 번 완료 처리하는 일 방지)
+  var running = jobFor(t.key);
+  if (running) {
+    toast(taskLabel(t) + (running.state === 'done' ? ' 요청은 방금 완료 처리했습니다.' : ' 요청은 이미 올리는 중입니다. 왼쪽 아래 진행 상황에서 확인해 주세요.'));
+    openQueue(); return;
+  }
+  // 같은 요청이 열려 있으면 새로 열지 않고 파일만 추가
+  if (panel && panel.mode === 'upload' && panel.task.key === t.key) { if (files && files.length) addFiles(files); return; }
   var known = (t.resolved && t.resolved.targetId && knownFiles[t.resolved.targetId]) || {};
-  panel = { task: t, items: [], existing: Object.assign({}, known), busy: false, uploadedAny: panel ? panel.uploadedAny : false, targetId: null, completed: false };
+  panel = { mode: 'upload', task: t, key: t.key, items: [], existing: Object.assign({}, known), targetId: null };
   $('minutes').value = '';
   var chip = $('dlgBadge');
   chip.textContent = t.country; chip.style.setProperty('--shade', SHADE[t.country]);
@@ -675,39 +669,37 @@ function openPanel(t, files) {
     notice('err', '같은 위치에 후보 폴더가 여러 개 있어 업로드할 수 없습니다. 드라이브에서 폴더를 하나로 정리한 뒤 새로고침해 주세요.');
   } else if (t.resolved.status === 'create') {
     var newOnes = t.resolved.segments.filter(function (s) { return s.status === 'new'; }).map(function (s) { return s.name; });
-    notice('info', '업로드할 때 폴더를 새로 만듭니다: ' + newOnes.join(' / '));
+    notice('info', '올릴 때 폴더를 새로 만듭니다: ' + newOnes.join(' / '));
   } else {
     notice('', '');
+    var mine = panel;
     call('apiListFiles', t.resolved.targetId).then(function (fs) {
-      if (!panel || panel.task !== t) return;
+      if (panel !== mine) return;
       fs.forEach(function (f) {
         remember(t.resolved.targetId, f.name, f.id);
         if (!panel.existing[f.name]) panel.existing[f.name] = f.id;
       });
       relabel();
-    }).catch(function () { /* 미리보기용 — 업로드 때 서버가 다시 판정 */ });
+    }).catch(function () { /* 미리보기용 — 올릴 때 서버가 다시 판정 */ });
   }
-  $('drawer').hidden = false;
-  document.body.classList.add('drawer-open');
-  markActive();
+  showDrawer();
   if (files && files.length) addFiles(files); else renderPanel();
 }
 
-/**
- * 서랍 닫기. 닫혔으면(또는 원래 없었으면) true.
- * 완료 처리 전이면 막고 안내한다. 완료 없이 닫는 건 닫기 버튼으로 **두 번째** 눌렀을 때만 (byButton)
- * — Esc·다른 요청 클릭·디자이너 변경 같은 다른 동작으로는 실수로 빠져나가지 않게.
- */
-function closePanel(byButton) {
+function showDrawer() {
+  $('drawer').hidden = false;
+  document.body.classList.add('drawer-open');
+  markActive();
+}
+
+/** 서랍 닫기 (올리는 일은 대기열이 맡으므로 언제든 닫을 수 있음). 항상 true */
+function closePanel() {
   if (!panel) return true;
-  if (panel.busy) return false;
-  if (pendingCompletion() && !(byButton === true && panel.closeArmed)) { warnPending(); return false; }
-  var reload = panel.uploadedAny;
+  panel.items.forEach(function (it) { if (it.thumb && !it.queued) { try { URL.revokeObjectURL(it.thumb); } catch (e) { /* 무시 */ } } });
   panel = null;
   $('drawer').hidden = true;
   document.body.classList.remove('drawer-open');
   markActive();
-  if (reload) load();
   return true;
 }
 
@@ -720,11 +712,11 @@ function notice(kind, content) {
   n.appendChild(d);
 }
 
-/** 1차 판정 (최종 판정은 업로드 직전 서버 Core.planUploads) */
+/** 1차 판정 (최종 판정은 올리기 직전 서버 Core.planUploads) */
 function relabel() {
+  if (!panel) return;
   var seen = {};
   panel.items.forEach(function (it) {
-    if (it.state === 'done') return;
     var name = it.file.name;
     if (!ALLOWED.test(name)) { it.action = 'reject'; it.reason = 'JPG·PNG만 올릴 수 있습니다'; }
     else if (seen[name]) { it.action = 'reject'; it.reason = '같은 이름의 파일이 이미 있습니다'; }
@@ -739,10 +731,15 @@ function relabel() {
 function isAmbiguous() { return !!(panel && panel.task.resolved && panel.task.resolved.status === 'ambiguous'); }
 
 function addFiles(fileList) {
-  if (!panel || panel.busy || panel.completed || isAmbiguous()) return;
-  Array.prototype.forEach.call(fileList, function (f) { panel.items.push({ file: f, state: 'wait', progress: 0 }); });
+  if (!panel || isAmbiguous()) return;
+  Array.prototype.forEach.call(fileList, function (f) { panel.items.push({ file: f }); });
   panel.items.sort(function (a, b) { return a.file.name.localeCompare(b.file.name, 'ko', { numeric: true }); });
   relabel();
+}
+
+function minutesValue() {
+  var m = $('minutes').value.trim();
+  return /^\d+$/.test(m) && +m >= 1 ? m : '';
 }
 
 function renderPanel() {
@@ -752,222 +749,284 @@ function renderPanel() {
   var revise = panel.mode === 'revise';
   panel.items.forEach(function (it, idx) {
     var tagText = (revise ? { create: '추가', overwrite: '교체', reject: '제외' } : { create: '새 파일', overwrite: '새 버전', reject: '제외' })[it.action] || '';
-    var stateText = it.state === 'uploading' ? Math.round(it.progress * 100) + '%'
-      : it.state === 'done' ? '완료' : it.state === 'error' ? (it.error || '실패')
-      : it.action === 'reject' ? it.reason : '대기';
-    var stateEl = el('div', { cls: 'fstate ' + it.state, text: stateText, title: it.error || it.reason || '' });
-    if (it.state === 'uploading') stateEl.appendChild(el('div', { cls: 'bar' }, [el('i', { style: 'width:' + Math.round(it.progress * 100) + '%' })]));
+    var stateEl = el('div', { cls: 'fstate', text: it.action === 'reject' ? it.reason : '', title: it.reason || '' });
     var rm = el('button', { cls: 'rm', type: 'button', title: '목록에서 빼기', 'aria-label': it.file.name + ' 빼기', text: '×' });
-    rm.disabled = panel.busy || it.state === 'done';
     rm.addEventListener('click', function () { panel.items.splice(idx, 1); relabel(); });
     // 올릴 이미지 미리보기 (내 PC 파일이라 바로 보임) — 맞는 이미지인지 눈으로 확인
     if (!it.thumb && /^image\//.test(it.file.type || '')) { try { it.thumb = URL.createObjectURL(it.file); } catch (e) { it.thumb = ''; } }
+    var thumb = it.thumb ? el('img', { cls: 'fthumb', src: it.thumb, alt: '' }) : null;
+    if (thumb) thumb.addEventListener('error', function () { thumb.remove(); }); // 이미지로 읽을 수 없으면 미리보기만 숨김
     ul.appendChild(el('li', null, [
-      el('span', { cls: 'fname', title: it.file.name }, [it.thumb ? el('img', { cls: 'fthumb', src: it.thumb, alt: '' }) : null, it.file.name]),
+      el('span', { cls: 'fname', title: it.file.name }, [thumb, it.file.name]),
       el('span', { cls: 'fsize', text: fmtSize(it.file.size) }),
       el('span', { cls: 'tag ' + it.action, text: tagText }),
       stateEl, rm
     ]));
   });
 
-  var todo = panel.items.filter(function (it) { return it.action !== 'reject' && it.state !== 'done'; });
-  var done = panel.items.filter(function (it) { return it.state === 'done'; }).length;
-  var failed = panel.items.filter(function (it) { return it.state === 'error'; }).length;
+  var todo = panel.items.filter(function (it) { return it.action !== 'reject'; });
   var ow = todo.filter(function (it) { return it.action === 'overwrite'; }).length;
   var add = todo.length - ow;
-  var info = [];
-  if (todo.length) info.push(revise ? '교체 ' + ow + '개' + (add ? ', 추가 ' + add + '개' : '')
-    : '올릴 파일 ' + todo.length + '개' + (ow ? ' (새 버전 ' + ow + ')' : ''));
-  if (done) info.push('완료 ' + done);
-  if (failed) info.push('실패 ' + failed);
-  $('dlgInfo').textContent = info.join(', ');
+  $('dlgInfo').textContent = !todo.length ? '' : revise ? '교체 ' + ow + '개' + (add ? ', 추가 ' + add + '개' : '')
+    : '올릴 파일 ' + todo.length + '개' + (ow ? ' (새 버전 ' + ow + ')' : '');
 
-  renderComplete(todo.length, done, failed);
+  // 소요시간: 올리기 전에 미리 입력 → 다 올라가면 시트에 자동 완료 처리 (수정본은 시트 기록 없음)
+  var box = $('minutesBox');
+  box.hidden = revise;
+  var mins = minutesValue();
+  $('minutesHint').textContent = mins
+    ? '다 올라가면 협업 시트에 폴더 링크 · 작업완료 O · 소요시간 ' + mins + '분을 자동으로 기록합니다.'
+    : '소요시간을 넣어야 올릴 수 있습니다. 다 올라가면 협업 시트에 자동으로 완료 처리됩니다.';
 
   var amb = isAmbiguous();
   var btn = $('dlgUpload');
-  btn.disabled = panel.busy || panel.completed || !todo.length || amb;
+  btn.disabled = !todo.length || amb || (!revise && !mins);
   // 어느 폴더로 / 무엇을 하는지 버튼에 바로 표시 — "인쇄용 폴더에 3개 올리기", "교체 3개 올리기"
-  btn.textContent = panel.busy && !panel.completing ? '올리는 중…'
-    : failed ? '실패한 파일 다시 올리기'
-    : !todo.length ? '업로드'
+  btn.textContent = !todo.length ? '올리기'
     : revise ? (ow ? '교체 ' + ow + '개' : '') + (ow && add ? ' · ' : '') + (add ? '추가 ' + add + '개' : '') + ' 올리기'
     : panel.task.purpose + ' 폴더에 ' + todo.length + '개 올리기';
   if (revise && panel.existingList) renderExisting(panel.existingList); // 교체될 원본 표시 갱신
-  $('dlgCancel').disabled = panel.busy;
-  $('dlgCancel').textContent = panel.closeArmed && pendingCompletion() ? '완료 없이 닫기' : '닫기';
-  $('dlgClose').disabled = panel.busy;
-  $('drop').classList.toggle('disabled', panel.busy || panel.completed || amb);
-}
-
-/** 완료 처리: 파일이 1개 이상 올라간 뒤 표시, 남은/실패 파일이 없어야 버튼 활성 */
-function renderComplete(remaining, done, failed) {
-  var box = $('complete');
-  if (panel.mode === 'revise') { box.hidden = true; return; } // 수정본은 시트 기록 없음
-  box.hidden = !done && !panel.completed;
-  renderNext();
-  if (box.hidden) return;
-  var ready = !remaining && !failed && done > 0 && !!panel.targetId;
-  var mins = $('minutes').value.trim();
-  var minsOk = /^\d+$/.test(mins) && +mins >= 1;
-
-  box.classList.toggle('locked', !ready && !panel.completed);
-  $('minutes').disabled = panel.busy || panel.completed || !ready;
-  if (panel.completed) {
-    $('completeTitle').textContent = '협업 시트에 완료 처리했습니다';
-    $('completeHint').textContent = '폴더 링크, 작업완료 O, 소요시간 ' + mins + '분을 기록했습니다';
-  } else if (!ready) {
-    $('completeTitle').textContent = '시트에 완료 처리';
-    $('completeHint').textContent = failed ? '실패한 파일 ' + failed + '개를 먼저 다시 올려 주세요. 모든 파일이 올라가야 완료 처리할 수 있습니다.'
-      : '남은 파일 ' + remaining + '개를 먼저 올려 주세요. 모든 파일이 올라가야 완료 처리할 수 있습니다.';
-  } else {
-    $('completeTitle').textContent = '모두 올렸습니다. 시트에 완료 처리';
-    $('completeHint').textContent = '소요시간을 넣고 Enter';
-  }
-  $('btnComplete').disabled = panel.busy || !!panel.completed || !ready || !minsOk;
-  $('btnComplete').textContent = panel.completed ? '완료됨' : panel.completing ? '기록하는 중…' : '완료 처리';
+  $('drop').classList.toggle('disabled', amb);
 }
 
 function taskLabel(t) {
   return t.country + ' ' + (t.branchFolder || t.branch) + ' ' + t.purpose + ' (' + t.eventLabel + ')';
 }
-function indexOfKey(tasks, key) {
-  for (var i = 0; i < tasks.length; i++) if (tasks[i].key === key) return i;
-  return 0;
+
+/** [올리기]: 대기열에 넘기고 서랍은 바로 닫는다 */
+function submitPanel() {
+  var p = panel;
+  if (!p || $('dlgUpload').disabled) return;
+  var items = p.items.filter(function (it) { return it.action !== 'reject'; });
+  if (!items.length) return;
+  if (p.mode === 'upload' && !minutesValue()) { $('minutes').focus(); return; }
+  if (p.mode === 'upload' && jobFor(p.key)) { toast('이 요청은 이미 올리는 중이거나 방금 완료 처리했습니다.'); return; }
+  items.forEach(function (it) { it.queued = true; });
+  var job = {
+    id: ++jobSeq, mode: p.mode, task: p.task, key: p.key, designer: chosenDesigner,
+    minutes: p.mode === 'upload' ? minutesValue() : '',
+    targetId: p.mode === 'revise' ? p.targetId : null,
+    items: items.map(function (it) { return { file: it.file, thumb: it.thumb, state: 'wait', progress: 0 }; }),
+    state: 'queued', error: '', createdAt: Date.now()
+  };
+  jobs.push(job);
+  closePanel();
+  openQueue();
+  renderQueue();
+  if (view === 'todo' && current) render(current); // 행에 "올리는 중" 표시
+  runJob(job);
 }
 
-/** 다음 요청: 새로 불러온 목록에서 방금 끝낸 요청이 있던 자리 */
-function pickNext() {
-  // 필터가 걸려 있으면 필터 안에서만 다음 요청
-  var rest = visibleTasks(current.tasks).filter(function (t) { return t.key !== panel.task.key; });
-  panel.next = rest[panel.nextIndex] || rest[0] || null;
-  panel.nextLoaded = true;
-  renderPanel();
-  if (panel.next) $('btnNext').focus();
-}
+// ───────────────────────── 업로드 대기열 (뒤에서 올리기 + 끝나면 자동 완료 처리) ─────────────────────────
+var jobs = [], jobSeq = 0;
+var ACTIVE = { queued: 1, preparing: 1, uploading: 1, completing: 1 };
 
-function renderNext() {
-  var row = $('nextRow');
-  row.hidden = !panel.completed;
-  if (row.hidden) return;
-  var btn = $('btnNext');
-  btn.hidden = false; btn.disabled = true;
-  if (panel.nextError) {
-    $('nextHint').textContent = '목록을 다시 불러오지 못했습니다. 서랍을 닫고 새로고침해 주세요. (' + panel.nextError + ')';
-  } else if (!panel.nextLoaded) {
-    $('nextHint').textContent = '남은 요청을 불러오는 중…';
-  } else if (!panel.next) {
-    $('nextHint').textContent = '남은 요청이 없습니다. 이번 주 작업을 모두 끝냈습니다.';
-    btn.hidden = true;
-  } else {
-    var n = panel.next;
-    var left = visibleTasks(current.tasks).length;
-    $('nextHint').textContent = '남은 ' + left + '건' + (filterCount() ? '(필터 기준)' : '') + '. 다음은 ' + taskLabel(n) +
-      (n.resolved.status === 'create' ? ', 폴더를 새로 만듭니다' : n.resolved.status === 'ambiguous' ? ', 중복 폴더 확인 필요' : '');
-    btn.disabled = false;
+/**
+ * 이 요청의 작업: 진행 중 · 실패해서 손봐야 함 · 방금(1분 안) 끝남.
+ * 방금 끝난 것도 포함 — 시트 기록 직후 목록이 새로 그려지기 전에 같은 요청을 또 여는 일 방지
+ */
+function jobFor(key) {
+  for (var i = jobs.length - 1; i >= 0; i--) {
+    var j = jobs[i];
+    if (j.key === key && (j.state !== 'done' || Date.now() - j.doneAt < 60000)) return j;
   }
+  return null;
+}
+function activeJobs() { return jobs.filter(function (j) { return ACTIVE[j.state]; }); }
+function unfinishedJobs() { return jobs.filter(function (j) { return j.state !== 'done'; }); }
+
+// 파일 전송 자리: 여러 요청이 동시에 올라가도 전체 동시 전송은 FILE_SLOTS 장까지 (회사 인터넷을 한꺼번에 막지 않게)
+var FILE_SLOTS = 4, usedSlots = 0, slotWaiters = [];
+function takeSlot() {
+  if (usedSlots < FILE_SLOTS) { usedSlots++; return Promise.resolve(); }
+  return new Promise(function (resolve) { slotWaiters.push(resolve); });
+}
+function giveSlot() {
+  var next = slotWaiters.shift();
+  if (next) next(); else usedSlots--;
 }
 
-function completeTask() {
-  var p = panel;
-  if (!p || p.busy || p.completed) return;
-  if ($('btnComplete').disabled) return;
-  p.busy = true; p.completing = true;
-  renderPanel();
-  call('apiComplete', p.task.key, p.targetId, $('minutes').value.trim(), chosenDesigner)
-    .then(function (r) {
-      p.busy = false; p.completing = false;
-      p.completed = true;
-      p.nextIndex = current ? indexOfKey(visibleTasks(current.tasks), p.task.key) : 0;
-      p.nextLoaded = false; p.next = null; p.nextError = '';
-      p.uploadedAny = false;
-      doneStale = true; // 완료 탭은 다음에 열 때 새로 불러옴
-      notice('ok', taskLabel(p.task) + ' 요청에 기록했습니다. 소요시간 ' + r.minutes + '분.');
-      renderPanel();
-      load();
-    })
-    .catch(function (e) {
-      p.busy = false; p.completing = false;
-      notice('err', '시트에 기록하지 못했습니다: ' + e.message);
-      renderPanel();
-    });
+// 서버 준비 호출(폴더 확인·생성)은 한 번에 하나씩 — 같은 회차 폴더를 두 요청이 동시에 만드는 일 방지
+var prepChain = Promise.resolve();
+function serialPrep(fn) {
+  var p = prepChain.then(fn);
+  prepChain = p.catch(function () {});
+  return p;
 }
 
-function startUpload() {
-  var p = panel;
-  var todo = p.items.filter(function (it) { return it.action !== 'reject' && it.state !== 'done'; });
-  if (!todo.length || p.busy) return;
-  p.busy = true;
+/**
+ * 작업 하나 처리: 준비(폴더 확인·생성) → 파일 전송 → (일반 요청이면) 시트 완료 처리.
+ * 다시 시도할 때도 같은 함수: 이미 올라간 파일은 건너뛰고, 파일이 다 올라갔으면 시트 기록만 한다.
+ */
+function runJob(job) {
+  var todo = job.items.filter(function (it) { return it.state !== 'done' && it.state !== 'skipped'; });
+  job.error = '';
+  if (!todo.length) return finishJob(job);
   todo.forEach(function (it) { it.state = 'wait'; it.error = ''; it.progress = 0; });
-  notice('info', '폴더를 확인하는 중…');
-  renderPanel();
-
+  job.state = 'preparing';
+  renderQueue();
   var metas = todo.map(function (it) { return { name: it.file.name, size: it.file.size }; });
-  var prepCall = p.mode === 'revise'
-    ? call('apiPrepareRevision', p.targetId, metas, chosenDesigner)   // 수정본: 완료된 요청 폴더 (서버가 다시 확인)
-    : call('apiPrepareUpload', p.task.key, metas, chosenDesigner);
-  prepCall.then(function (prep) {
+  return serialPrep(function () {
+    return job.mode === 'revise'
+      ? call('apiPrepareRevision', job.targetId, metas, job.designer)   // 수정본: 완료된 요청 폴더 (서버가 다시 확인)
+      : call('apiPrepareUpload', job.key, metas, job.designer);
+  }).then(function (prep) {
     var known = knownFiles[prep.targetId] || {};
     prep.plans.forEach(function (plan, i) {
       var it = todo[i];
       // 서버가 "새 파일"이라 해도, 이번 실행에서 이미 올린 같은 이름이면 그 파일의 새 버전으로 (드라이브 목록 지연 대비)
       if (plan.action === 'create' && known[it.file.name]) { plan.action = 'overwrite'; plan.fileId = known[it.file.name]; }
-      it.action = plan.action; it.fileId = plan.fileId; it.reason = plan.reason || '';
-      if (plan.action === 'overwrite') { p.existing[it.file.name] = plan.fileId; remember(prep.targetId, it.file.name, plan.fileId); }
+      it.action = plan.action; it.fileId = plan.fileId;
+      if (plan.action === 'reject') { it.state = 'skipped'; it.error = plan.reason || '제외'; }
+      if (plan.action === 'overwrite') remember(prep.targetId, it.file.name, plan.fileId);
     });
-    p.targetId = prep.targetId;
-    if (prep.created.length) {
-      p.uploadedAny = true;
-      var segs = p.task.resolved.segments;
-      segs.forEach(function (s) { if (s.status === 'new') s.status = 'exists'; });
-      segs[segs.length - 1].id = prep.targetId;
-      p.task.resolved.status = 'ready';
-      $('dlgPath').innerHTML = '';
-      $('dlgPath').appendChild(pathCell(p.task.resolved, 'div'));
-    }
-    notice('info', (prep.created.length ? '폴더를 만들었습니다: ' + prep.created.join(' / ') + '. ' : '') + '올리는 중…');
-    renderPanel();
-
-    var queue = todo.filter(function (it) { return it.action !== 'reject'; });
-    return runPool(queue, PARALLEL, function (it) {
-      it.state = 'uploading'; renderPanel();
-      return uploadOne(it, prep.targetId, prep.token)
-        .then(function (res) {
-          it.state = 'done'; it.progress = 1;
-          if (it.action === 'create' && res && res.id) { p.existing[it.file.name] = res.id; it.fileId = res.id; remember(prep.targetId, it.file.name, res.id);
-            if (p.existingList && !p.existingList.some(function (f) { return f.name === it.file.name; })) p.existingList.push({ id: res.id, name: it.file.name }); }
-          p.uploadedAny = true;
-        })
-        .catch(function (e) { it.state = 'error'; it.error = e.message; })
-        .then(renderPanel);
-    }).then(function () { return prep; });
-  }).then(function (prep) {
-    p.busy = false;
-    var failed = p.items.filter(function (it) { return it.state === 'error'; }).length;
-    var done = p.items.filter(function (it) { return it.state === 'done'; }).length;
-    var a = el('a', { href: prep.folderUrl, target: '_blank', rel: 'noopener', text: '폴더 열기' });
-    var made = prep.created.length ? '폴더 ' + prep.created.length + '개를 만들고 ' : '';
-    notice(failed ? 'err' : 'ok', el('span', null, [
-      made + (failed ? done + '개 올렸고 ' + failed + '개는 실패했습니다. 실패한 파일만 다시 올릴 수 있습니다. ' : done + '개 모두 올렸습니다. '), a]));
-    renderPanel();
-    if (!failed) $('minutes').focus();
+    job.targetId = prep.targetId;
+    job.folderUrl = prep.folderUrl;
+    if (prep.created && prep.created.length) job.created = prep.created;
+    job.state = 'uploading';
+    renderQueue();
+    var sending = todo.filter(function (it) { return it.state === 'wait'; });
+    return Promise.all(sending.map(function (it) {
+      return takeSlot().then(function () {
+        it.state = 'uploading'; scheduleQueue();
+        return uploadOne(it, prep.targetId, prep.token)
+          .then(function (res) {
+            it.state = 'done'; it.progress = 1;
+            if (it.action === 'create' && res && res.id) { it.fileId = res.id; remember(prep.targetId, it.file.name, res.id); }
+          })
+          .catch(function (e) { it.state = 'error'; it.error = e.message; })
+          .then(function () { giveSlot(); scheduleQueue(); });
+      });
+    }));
+  }).then(function () {
+    var failed = job.items.filter(function (it) { return it.state === 'error'; }).length;
+    if (failed) { job.state = 'failed'; job.error = failed + '장을 올리지 못했습니다'; renderQueue(); return; }
+    return finishJob(job);
   }).catch(function (e) {
-    p.busy = false;
-    notice('err', '업로드를 준비하지 못했습니다: ' + e.message);
-    renderPanel();
+    job.state = 'failed'; job.error = '올릴 준비를 하지 못했습니다: ' + e.message;
+    renderQueue();
   });
 }
 
-function runPool(items, n, worker) {
-  var i = 0;
-  function next() {
-    if (i >= items.length) return Promise.resolve();
-    var it = items[i++];
-    return worker(it).then(next);
+/** 파일이 모두 올라간 뒤: 일반 요청은 시트에 자동 완료 처리, 수정본은 바로 끝 */
+function finishJob(job) {
+  if (job.mode === 'revise') { job.state = 'done'; job.doneAt = Date.now(); renderQueue(); return Promise.resolve(); }
+  job.state = 'completing';
+  renderQueue();
+  return call('apiComplete', job.key, job.targetId, job.minutes, job.designer)
+    .then(function (r) {
+      job.state = 'done'; job.doneAt = Date.now(); job.result = r;
+      doneStale = true;   // 완료 탭은 다음에 열 때 새로 불러옴
+      refreshSoon();      // 할 일 목록에서 빠지도록
+      renderQueue();
+    })
+    .catch(function (e) {
+      job.state = 'failed'; job.completeError = true;
+      job.error = '파일은 다 올라갔지만 시트에 기록하지 못했습니다: ' + e.message;
+      renderQueue();
+    });
+}
+
+// 여러 건이 연달아 끝나도 목록은 한 번만 새로 불러옴
+var refreshTimer = null;
+function refreshSoon() {
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(function () { if (!activeJobs().some(function (j) { return j.state === 'completing'; })) load(); else refreshSoon(); }, 1200);
+}
+
+// ── 진행 패널 ──
+var queueRaf = 0;
+function scheduleQueue() { if (!queueRaf) queueRaf = requestAnimationFrame(function () { queueRaf = 0; renderQueue(); }); }
+function openQueue() { $('queue').classList.remove('collapsed'); $('qHead').setAttribute('aria-expanded', 'true'); }
+
+function jobProgress(job) {
+  var total = 0, loaded = 0;
+  job.items.forEach(function (it) {
+    if (it.state === 'skipped') return;
+    var size = it.file.size || 1;
+    total += size;
+    loaded += it.state === 'done' ? size : (it.progress || 0) * size;
+  });
+  return total ? loaded / total : 1;
+}
+
+function jobStatusText(job) {
+  var sent = job.items.filter(function (it) { return it.state === 'done'; }).length;
+  var all = job.items.filter(function (it) { return it.state !== 'skipped'; }).length;
+  switch (job.state) {
+    case 'queued': return '대기 중';
+    case 'preparing': return job.mode === 'revise' ? '폴더 확인 중' : '폴더 확인 중' + (job.task.resolved && job.task.resolved.status === 'create' ? ' (새 폴더 만드는 중)' : '');
+    // 전송은 끝났지만 드라이브 확인을 기다리는 동안 100%로 보이지 않게 (다 끝나야 100%)
+    case 'uploading': return '올리는 중 ' + sent + '/' + all + '장 · ' + Math.min(sent === all ? 100 : 99, Math.round(jobProgress(job) * 100)) + '%';
+    case 'completing': return '시트에 완료 처리 중';
+    case 'done': return job.mode === 'revise' ? '수정본 ' + all + '장 올림' : '완료 · 시트 기록됨 (' + job.minutes + '분)';
+    case 'failed': return job.error;
   }
-  var lanes = [];
-  for (var k = 0; k < Math.min(n, items.length); k++) lanes.push(next());
-  return Promise.all(lanes);
+  return '';
+}
+
+/** 목록 행에 붙는 짧은 상태 (자세한 사유는 진행 패널에) */
+function jobRowText(job) {
+  if (job.state === 'failed') return '확인 필요 · 왼쪽 아래 진행 상황';
+  if (job.state === 'done') return job.mode === 'revise' ? '수정본 올림' : '완료 · 시트 기록됨';
+  return jobStatusText(job);
+}
+
+function renderQueue() {
+  var box = $('queue');
+  var list = jobs.filter(function (j) { return j.state !== 'done' || Date.now() - j.doneAt < 60000 || j.keep; });
+  box.hidden = !list.length;
+  if (!list.length) return;
+  var act = activeJobs().length, fail = jobs.filter(function (j) { return j.state === 'failed'; }).length;
+  var sum = act ? '올리는 중 ' + act + '건' : fail ? '확인이 필요한 건 ' + fail + '건' : '모두 끝났습니다';
+  if (act && fail) sum += ' · 확인 필요 ' + fail + '건';
+  $('qSummary').textContent = sum;
+  box.classList.toggle('has-fail', !!fail);
+  box.classList.toggle('busy', !!act);
+
+  var ul = $('qList');
+  ul.innerHTML = '';
+  list.slice().reverse().forEach(function (job) {
+    var t = job.task;
+    var bar = el('div', { cls: 'q-bar' }, [el('i', { style: 'width:' + Math.round((job.state === 'done' ? 1 : jobProgress(job)) * 100) + '%' })]);
+    var actions = el('div', { cls: 'q-actions' });
+    if (job.state === 'failed') {
+      var retry = el('button', { cls: 'btn', type: 'button', text: job.completeError ? '시트 기록 다시' : '실패한 파일 다시' });
+      retry.addEventListener('click', function () { job.completeError = false; runJob(job); });
+      actions.appendChild(retry);
+    }
+    if (job.folderUrl && (job.state === 'done' || job.state === 'failed')) {
+      actions.appendChild(el('a', { cls: 'q-link', href: job.folderUrl, target: '_blank', rel: 'noopener', text: '폴더 열기' }));
+    }
+    if (job.state === 'done') {
+      var x = el('button', { cls: 'q-x', type: 'button', title: '목록에서 지우기', 'aria-label': '목록에서 지우기', text: '×' });
+      x.addEventListener('click', function () { jobs.splice(jobs.indexOf(job), 1); renderQueue(); });
+      actions.appendChild(x);
+    }
+    ul.appendChild(el('li', { cls: 'q-item st-' + job.state, style: '--shade:' + SHADE[t.country] }, [
+      el('div', { cls: 'q-title' }, [el('i', { cls: 'q-dot' }), (job.mode === 'revise' ? '수정본 · ' : '') + t.country + ' ' + (t.branchFolder || t.branch) + ' ' + t.purpose,
+        el('span', { cls: 'q-ev', text: t.eventLabel })]),
+      bar,
+      el('div', { cls: 'q-foot' }, [el('span', { cls: 'q-status', text: jobStatusText(job) }), actions])
+    ]));
+  });
+  // 할 일 목록의 각 행에도 진행 상태
+  Array.prototype.forEach.call(document.querySelectorAll('[data-jobkey]'), function (node) {
+    var j = jobFor(node.getAttribute('data-jobkey'));
+    node.textContent = j ? jobRowText(j) : '';
+    node.classList.toggle('st-fail', !!j && j.state === 'failed');
+  });
+}
+
+// 끝난 지 1분 지난 건은 진행 패널에서 저절로 빠짐
+setInterval(function () { if (jobs.some(function (j) { return j.state === 'done'; })) renderQueue(); }, 15000);
+
+function toast(msg) {
+  var t = $('toast');
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(function () { t.hidden = true; }, 4000);
 }
 
 /** Drive API resumable 업로드: 새 파일은 POST, 덮어쓰기는 PATCH /files/{id} (같은 파일의 새 버전) */
@@ -993,7 +1052,7 @@ function putFile(location, it) {
     var xhr = new XMLHttpRequest();
     xhr.open('PUT', location);
     xhr.setRequestHeader('Content-Type', it.file.type || 'application/octet-stream');
-    xhr.upload.onprogress = function (e) { if (e.lengthComputable) { it.progress = e.loaded / e.total; renderPanel(); } };
+    xhr.upload.onprogress = function (e) { if (e.lengthComputable) { it.progress = e.loaded / e.total; scheduleQueue(); } };
     xhr.onload = function () {
       if (xhr.status >= 200 && xhr.status < 300) { try { resolve(JSON.parse(xhr.responseText || '{}')); } catch (e) { resolve({}); } }
       else reject(new Error('업로드 실패 (' + xhr.status + ')' + shortErr(xhr.responseText)));
@@ -1040,7 +1099,7 @@ window.addEventListener('drop', function (e) {
     var t = taskByKey(row.getAttribute('data-key'));
     if (row.classList.contains('drow')) { var x = doneByKey(row.getAttribute('data-key')); if (x) openRevision(x, files); } // 완료 행 → 수정본
     else if (t) { cancelPick(); openPanel(t, files); }
-  } else if (panel && !panel.completed) {      // ② 서랍이 열려 있으면 어디든
+  } else if (panel) {                          // ② 서랍이 열려 있으면 어디든
     addFiles(files);
   } else if (current) {                        // 빈 곳 → 요청 고르기 (완료 탭이었다면 할 일 탭으로)
     showView('todo');
@@ -1053,7 +1112,7 @@ if ('launchQueue' in window) {
   window.launchQueue.setConsumer(function (params) {
     if (!params.files || !params.files.length) return;
     Promise.all(params.files.map(function (h) { return h.getFile(); })).then(function (files) {
-      if (panel && !panel.completed && !panel.busy) addFiles(files);
+      if (panel) addFiles(files);
       else { showView('todo'); startPick(files); }
     });
   });
@@ -1063,7 +1122,12 @@ if ('launchQueue' in window) {
 $('refresh').addEventListener('click', function () { if (view === 'done') loadDone(); else load(); });
 $('tabTodo').addEventListener('click', function () { showView('todo'); });
 $('tabDone').addEventListener('click', function () { showView('done'); });
-$('settings').addEventListener('click', function () { toggleMenu(false); if (closePanel()) { current = null; showSetup(); } });
+$('settings').addEventListener('click', function () {
+  toggleMenu(false);
+  // 서버 연결을 바꾸면 올리는 중인 작업의 연결이 끊기므로, 대기열이 끝난 뒤에만
+  if (activeJobs().length) { toast('올리는 중인 작업이 끝난 뒤에 서버 연결 설정을 바꿀 수 있습니다.'); openQueue(); return; }
+  closePanel(); current = null; showSetup();
+});
 $('acct').addEventListener('click', function (e) { e.stopPropagation(); toggleMenu(); });
 $('acctMenu').addEventListener('click', function (e) { e.stopPropagation(); });
 document.addEventListener('click', function () { toggleMenu(false); });
@@ -1073,13 +1137,15 @@ $('menuGoogle').addEventListener('click', function () { toggleMenu(false); });
 window.addEventListener('focus', function () {
   if (bridge && (!account.checkedAt || Date.now() - account.checkedAt > RECHECK_MS)) checkAccount();
 });
-$('dlgClose').addEventListener('click', function () { closePanel(true); });
-$('dlgCancel').addEventListener('click', function () { closePanel(true); });
-$('dlgUpload').addEventListener('click', startUpload);
-$('btnComplete').addEventListener('click', completeTask);
-$('btnNext').addEventListener('click', function () { if (panel && panel.next) openPanel(panel.next); });
+$('dlgClose').addEventListener('click', closePanel);
+$('dlgCancel').addEventListener('click', closePanel);
+$('dlgUpload').addEventListener('click', submitPanel);
 $('minutes').addEventListener('input', function () { if (panel) renderPanel(); });
-$('minutes').addEventListener('keydown', function (e) { if (e.key === 'Enter') completeTask(); });
+$('minutes').addEventListener('keydown', function (e) { if (e.key === 'Enter') submitPanel(); }); // 소요시간 넣고 Enter = 올리기
+$('qHead').addEventListener('click', function () {
+  var q = $('queue'), collapsed = q.classList.toggle('collapsed');
+  $('qHead').setAttribute('aria-expanded', String(!collapsed));
+});
 document.addEventListener('keydown', function (e) {
   if (e.key !== 'Escape') return;
   if (!$('acctMenu').hidden) toggleMenu(false);
@@ -1092,7 +1158,7 @@ $('ver').textContent = 'v' + CLIENT_VERSION;
 chosenDesigner = store('designer'); // 이 PC에서 마지막으로 고른 디자이너
 connect();
 
-// 완료 처리 전에 앱 창을 닫으려 하면 브라우저가 한 번 확인
+// 올리는 중이거나 손봐야 하는(실패) 작업이 있으면 앱 창을 닫기 전에 브라우저가 한 번 확인 — 창을 닫으면 업로드가 멈춤
 window.addEventListener('beforeunload', function (e) {
-  if (pendingCompletion()) { e.preventDefault(); e.returnValue = ''; }
+  if (unfinishedJobs().length) { e.preventDefault(); e.returnValue = ''; }
 });

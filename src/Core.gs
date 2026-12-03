@@ -10,7 +10,7 @@
  */
 var CORE = (function () {
   // 배포 버전 — Code.gs 의 CODE_VERSION, Index.html 의 CLIENT_VERSION 과 항상 같게 (tests/version.test.js 가 검사)
-  var VERSION = '2026.12.01-1';
+  var VERSION = '2026.12.03-1';
 
   var COUNTRY_BY_ACCOUNT = {
     drevers_jp: '일본',

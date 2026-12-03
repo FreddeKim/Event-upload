@@ -3,7 +3,7 @@
  * 시트/드라이브 접근은 여기서만 하고, 해석 로직은 Core.gs 에 맡긴다.
  */
 // 배포 버전 — Core.gs 의 VERSION, Index.html 의 CLIENT_VERSION 과 항상 같게
-var CODE_VERSION = '2026.12.01-1';
+var CODE_VERSION = '2026.12.03-1';
 
 function doGet(e) {
   // PWA 연결 다리: 웹앱URL?bridge=1 — PWA 화면 안에 숨은 iframe 으로 뜬다
@@ -134,7 +134,9 @@ function apiPrepareUpload(key, files, designer) {
     if (res.status === 'create') {
       var parent = DriveApp.getFolderById(res.lastExistingId);
       CORE.foldersToCreate(res).forEach(function (name) {
+        var parentId = parent.getId();
         parent = parent.createFolder(name);
+        rememberCreatedFolder_(parentId, parent);
         created.push(name);
       });
       targetId = parent.getId();
@@ -216,9 +218,27 @@ function makeFolderLister() {
       var f = it.next();
       if (!f.isTrashed()) out.push({ id: f.getId(), name: f.getName() });
     }
+    // 방금(10분 안) 이 앱이 만든 폴더인데 드라이브 목록에 아직 안 나온 것 보태기 — 여러 요청을 연달아 올릴 때 같은 폴더 중복 생성 방지
+    recentlyCreated_(parentId).forEach(function (f) {
+      if (out.some(function (o) { return o.id === f.id; })) return;
+      try { if (!DriveApp.getFolderById(f.id).isTrashed()) out.push(f); } catch (e) { /* 지워졌으면 무시 */ }
+    });
     cache[parentId] = out;
     return out;
   };
+}
+
+// 드라이브 목록은 방금 만든 폴더를 몇 초 늦게 보여줄 수 있다. 백그라운드 업로드로 같은 회차의 요청 여러 건이
+// 연달아 준비되면, 앞 요청이 만든 "02.팝업2차"를 뒤 요청이 못 보고 하나 더 만들 수 있으므로 10분간 기억해 둔다.
+var CREATED_TTL_SEC = 600;
+function rememberCreatedFolder_(parentId, folder) {
+  var c = CacheService.getScriptCache(), k = 'kids:' + parentId;
+  var list = JSON.parse(c.get(k) || '[]');
+  list.push({ id: folder.getId(), name: folder.getName() });
+  c.put(k, JSON.stringify(list), CREATED_TTL_SEC);
+}
+function recentlyCreated_(parentId) {
+  try { return JSON.parse(CacheService.getScriptCache().get('kids:' + parentId) || '[]'); } catch (e) { return []; }
 }
 
 /** 에디터 디버그용: 목록 + 경로 판정을 로그로 출력 */
