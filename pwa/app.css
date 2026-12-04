@@ -347,3 +347,56 @@ body.dragging .req.drop-target .where { visibility: hidden; }
   .queue { left: 8px; bottom: 8px; width: calc(100vw - 16px); }
   body.drawer-open .queue { display: none; } /* 서랍이 화면 전체일 때 서랍 아래 버튼을 가리지 않게 */
 }
+
+/* 폴더째 올리기 버튼 (요약 줄) */
+.bulk-btn { display: inline-flex; align-items: center; height: 30px; padding: 0 14px; border: 1px solid var(--rose); border-radius: 999px;
+            background: var(--surface); color: var(--rose-deep); font: inherit; font-size: 13px; font-weight: 700; white-space: nowrap; cursor: pointer; }
+.bulk-btn::before { content: ""; width: 14px; height: 11px; margin-right: 7px; border-radius: 2px; background: var(--rose);
+                    clip-path: polygon(0 0, 40% 0, 50% 18%, 100% 18%, 100% 100%, 0 100%); }
+.bulk-btn:hover { background: var(--rose-soft); }
+
+/* 폴더째 올리기 확인 표 */
+.bulk-back { position: fixed; z-index: 20; inset: 0; display: grid; place-items: center; padding: 16px; background: rgba(43, 34, 48, .28); }
+.bulk-back[hidden] { display: none; }
+.bulk-card { width: min(920px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; background: var(--surface);
+             border-radius: var(--radius-l); box-shadow: 0 24px 60px rgba(43, 34, 48, .25); overflow: hidden; container-type: inline-size; }
+.b-head { display: flex; align-items: flex-start; gap: 12px; padding: 18px 20px 12px; border-bottom: 1px solid var(--line); }
+.b-head h2 { margin: 0; font-size: 17px; font-weight: 800; }
+.b-sub { font-size: 12.5px; color: var(--muted); }
+.b-head .x { margin-left: auto; border: 0; background: none; font-size: 22px; line-height: 1; color: var(--muted); cursor: pointer; padding: 2px 6px; border-radius: 6px; }
+.b-head .x:hover { background: #f1edf3; color: var(--ink); }
+.b-list { list-style: none; margin: 0; padding: 4px 12px; overflow-y: auto; flex: 1; }
+.b-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) minmax(0, 1.4fr) 92px; gap: 6px 12px; align-items: center;
+         padding: 10px 8px 10px 12px; border-bottom: 1px solid var(--line); border-left: 3px solid var(--shade, transparent); }
+.b-row:last-child { border-bottom: 0; }
+.b-row:not(.on) { opacity: .55; }
+.b-row.bad { background: var(--err-soft); }
+.b-chk { display: grid; place-items: center; cursor: pointer; }
+.b-chk input { width: 16px; height: 16px; accent-color: var(--rose); cursor: pointer; }
+.b-folder { min-width: 0; }
+.b-folder b { display: block; font-size: 13px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.b-folder small, .b-req small { display: block; font-size: 12px; color: var(--muted); }
+.b-req { min-width: 0; }
+.b-sel { width: 100%; height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--radius-s); background: #fff;
+         font-family: inherit; font-size: 13px; color: var(--ink); text-overflow: ellipsis; }
+.b-req small.b-why { color: var(--err); font-weight: 600; }
+.b-min { display: flex; align-items: center; gap: 5px; font-size: 13px; color: var(--muted); }
+.b-min input { width: 62px; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius-s); background: #fff; font: inherit; color: var(--ink); }
+.b-sel:focus, .b-min input:focus { border-color: var(--rose); outline: none; box-shadow: 0 0 0 3px var(--rose-glow); }
+.b-row.on.need-min .b-min input { border-color: var(--rose); background: var(--rose-soft); }
+.b-foot { display: flex; align-items: center; gap: 8px; padding: 14px 20px; border-top: 1px solid var(--line); }
+.b-foot .info { flex: 1; min-width: 0; color: var(--muted); font-size: 13px; }
+/* 좁은 창: 폴더 / 요청 / 시간을 두 줄로 */
+@container (max-width: 620px) {
+  .b-row { grid-template-columns: 28px minmax(0, 1fr) 84px; }
+  .b-req { grid-column: 2 / -1; grid-row: 2; }
+}
+@media (max-width: 520px) {
+  .bulk-back { padding: 0; }
+  .bulk-card { max-height: 100vh; height: 100%; border-radius: 0; }
+  .b-foot { flex-wrap: wrap; }
+  .b-foot .info { flex-basis: 100%; }
+  .b-foot .btn.primary { flex: 1; }
+}
+.b-min input::-webkit-inner-spin-button, .b-min input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.b-min input { -moz-appearance: textfield; }

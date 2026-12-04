@@ -10,7 +10,7 @@
  *  ③ 탐색기 우클릭 → 연결 프로그램 → 팝업 업로드 (File Handling) → 어느 요청에 올릴지 고르기
  */
 // 서버(Code.gs·Core.gs) 버전과 같아야 한다 — tests/version.test.js 가 검사
-var CLIENT_VERSION = '2026.12.03-1';
+var CLIENT_VERSION = '2026.12.04-1';
 var DRIVE_UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files';
 var PARALLEL = 3;
 var ALLOWED = /\.(jpe?g|png)$/i;
@@ -338,7 +338,9 @@ function render(r) {
   var h1 = el('h1');
   h1.appendChild(document.createTextNode(r.tasks.length ? '남은 요청 ' : '남은 요청이 없습니다'));
   if (r.tasks.length) { h1.appendChild(el('b', { text: String(r.tasks.length) })); h1.appendChild(document.createTextNode('건')); }
-  var head = el('div', { cls: 'lead' }, [h1, designerPicker(r), sheetButton(r.sheetUrl),
+  var bulkBtn = r.tasks.length ? el('button', { cls: 'bulk-btn', type: 'button', title: '지점 폴더 여러 개를 한 번에 — 폴더 이름으로 요청을 찾아 짝짓습니다 (폴더를 목록에 끌어다 놓아도 됩니다)', text: '폴더째 올리기' }) : null;
+  if (bulkBtn) bulkBtn.addEventListener('click', function () { $('dirInput').click(); });
+  var head = el('div', { cls: 'lead' }, [h1, designerPicker(r), sheetButton(r.sheetUrl), bulkBtn,
     el('span', { cls: 'meta', text: '제외: 완료 ' + ex.done + ', 홈페이지 ' + ex.homepage + ', 다른 디자이너 ' + ex.otherDesigner + ' (' + r.loadedAt + ' 기준)' })]);
   var lead = $('lead');
   lead.innerHTML = '';
@@ -1063,6 +1065,165 @@ function putFile(location, it) {
 }
 function shortErr(tx) { try { var m = JSON.parse(tx).error.message; return m ? ': ' + m : ''; } catch (e) { return ''; } }
 
+// ───────────────────────── 폴더째 올리기 (여러 요청을 한 번에) ─────────────────────────
+// 예전처럼 국가·지점 폴더를 통째로 놓으면 폴더 이름(지점/인쇄용·리사이징)으로 요청을 찾아 짝짓고,
+// 확인 표에서 건별 소요시간만 넣으면 모두 대기열에 맡긴다. 짝짓기 규칙은 bulk.js (tests/bulk.test.js).
+var bulk = null; // { groups, ignored }
+
+/** 놓은 항목(폴더 포함) → [{ file, path }]. 폴더는 끝까지 펼친다 */
+function readEntries(entries) {
+  var out = [];
+  function walk(entry, prefix) {
+    if (!entry) return Promise.resolve();
+    if (entry.isFile) {
+      return new Promise(function (resolve) {
+        entry.file(function (f) { out.push({ file: f, path: prefix + f.name }); resolve(); }, function () { resolve(); });
+      });
+    }
+    var reader = entry.createReader(), all = [];
+    // readEntries 는 한 번에 최대 100개씩 → 빈 배열이 올 때까지 반복
+    return new Promise(function (resolve) {
+      (function more() {
+        reader.readEntries(function (batch) {
+          if (!batch.length) { Promise.all(all.map(function (c) { return walk(c, prefix + entry.name + '/'); })).then(resolve); return; }
+          all = all.concat(Array.prototype.slice.call(batch));
+          more();
+        }, function () { resolve(); });
+      })();
+    });
+  }
+  return Promise.all(entries.map(function (en) { return walk(en, ''); })).then(function () { return out; });
+}
+
+function bulkTasks() {
+  return ((current && current.tasks) || []).filter(function (t) { return !jobFor(t.key); });
+}
+
+function openBulk(entries) {
+  if (!current) { toast('요청 목록을 불러온 뒤에 다시 놓아 주세요.'); return; }
+  cancelPick();
+  var r = BULK.groupEntries(entries, bulkTasks());
+  if (!r.groups.length) { toast('놓은 폴더에 JPG·PNG 이미지가 없습니다.'); return; }
+  r.groups.forEach(function (g) { g.on = g.auto = !!g.key; g.minutes = ''; });
+  bulk = r;
+  $('bulk').hidden = false;
+  document.body.classList.add('bulk-open');
+  renderBulk();
+  var first = document.querySelector('#bulkList .b-row.on .b-min input');
+  if (first) first.focus();
+}
+
+function closeBulk() {
+  bulk = null;
+  $('bulk').hidden = true;
+  document.body.classList.remove('bulk-open');
+}
+
+function bulkBlocker(g) {
+  if (!g.key) return g.reason || '요청을 골라 주세요';
+  var t = taskByKey(g.key);
+  if (!t) return '목록에 없는 요청입니다 — 새로고침해 주세요';
+  if (t.resolved && t.resolved.status === 'ambiguous') return '드라이브에 후보 폴더가 여러 개라 올릴 수 없습니다';
+  if (jobFor(g.key)) return '이미 올리는 중인 요청입니다';
+  if (BULK.conflicts(bulk.groups.filter(function (x) { return x.on; })).indexOf(g.id) >= 0) return '같은 요청을 두 폴더가 골랐습니다';
+  return '';
+}
+
+function renderBulk() {
+  if (!bulk) return;
+  var groups = bulk.groups, ul = $('bulkList');
+  var auto = groups.filter(function (g) { return g.auto; }).length;
+  // 모든 폴더가 같은 바깥 폴더("중국작업/…") 안이면 줄마다 반복하지 않고 제목 아래 한 번만
+  var root = groups[0].folder.split('/')[0];
+  var shared = groups.length > 1 && groups.every(function (g) { return g.folder.indexOf(root + '/') === 0; }) ? root + '/' : '';
+  $('bulkSub').textContent = (shared ? '「' + root + '」 안의 ' : '') + '폴더 ' + groups.length + '개 중 ' + auto + '개를 요청과 자동으로 짝지었습니다' +
+    (bulk.ignored ? ' · 이미지가 아닌 파일 ' + bulk.ignored + '개 제외' : '');
+  ul.innerHTML = '';
+  var tasks = bulkTasks();
+  groups.forEach(function (g, idx) {
+    var block = bulkBlocker(g);
+    var t = g.key && taskByKey(g.key);
+    var chk = el('input', { type: 'checkbox', 'aria-label': g.folder + ' 올리기' });
+    chk.checked = g.on;
+    chk.addEventListener('change', function () { g.on = chk.checked; renderBulk(); });
+
+    // 요청 고르기: 후보가 있으면 후보만, 없으면 남은 요청 전체
+    var pool = g.candidates.length ? tasks.filter(function (x) { return g.candidates.indexOf(x.key) >= 0; }) : tasks;
+    var sel = el('select', { cls: 'b-sel', 'aria-label': g.folder + '을(를) 올릴 요청' });
+    sel.appendChild(el('option', { value: '', text: g.candidates.length > 1 ? '요청 고르기 (후보 ' + g.candidates.length + '건)' : '요청 고르기' }));
+    pool.forEach(function (x) {
+      var o = el('option', { value: x.key, text: taskLabel(x) + ' · ' + shortDate(x.uploadDate) });
+      if (x.key === g.key) o.selected = true;
+      sel.appendChild(o);
+    });
+    sel.addEventListener('change', function () { g.key = sel.value || null; g.reason = g.key ? '' : '요청을 골라 주세요'; g.on = !!g.key; renderBulk(); });
+
+    var min = el('input', { type: 'number', min: '1', step: '1', inputmode: 'numeric', 'aria-label': g.folder + ' 소요시간(분)' });
+    min.value = g.minutes;
+    min.addEventListener('input', function () { g.minutes = min.value.trim(); updateBulkFoot(); });
+    // Enter = 다음 칸으로, 마지막 칸이면 맡기기
+    min.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter') return;
+      var all = Array.prototype.slice.call(document.querySelectorAll('#bulkList .b-row.on .b-min input'));
+      var next = all[all.indexOf(min) + 1];
+      if (next) next.focus(); else submitBulk();
+    });
+
+    var extra = g.files.length + '장' + (g.dupes.length ? ' · 같은 이름 ' + g.dupes.length + '개 제외' : '');
+    ul.appendChild(el('li', { cls: 'b-row' + (g.on ? ' on' : '') + (g.on && block ? ' bad' : ''), style: t ? '--shade:' + SHADE[t.country] : '', 'data-idx': String(idx) }, [
+      el('label', { cls: 'b-chk' }, [chk]),
+      el('div', { cls: 'b-folder' }, [el('b', { text: g.folder.slice(shared.length), title: g.folder }), el('small', { text: extra })]),
+      el('div', { cls: 'b-req' }, [sel, block && g.on ? el('small', { cls: 'b-why', text: block }) : !g.on && !g.key ? el('small', { cls: 'b-why', text: g.reason }) : null]),
+      el('label', { cls: 'b-min' }, [min, '분'])
+    ]));
+  });
+  updateBulkFoot();
+}
+
+function bulkReady() {
+  var on = bulk.groups.filter(function (g) { return g.on; });
+  var blocked = on.filter(function (g) { return bulkBlocker(g); });
+  var noMin = on.filter(function (g) { return !(/^\d+$/.test(g.minutes) && +g.minutes >= 1); });
+  return { on: on, blocked: blocked, noMin: noMin };
+}
+
+function updateBulkFoot() {
+  if (!bulk) return;
+  var s = bulkReady();
+  var files = s.on.reduce(function (n, g) { return n + g.files.length; }, 0);
+  $('bulkInfo').textContent = !s.on.length ? '올릴 폴더를 체크해 주세요'
+    : s.blocked.length ? '확인이 필요한 줄 ' + s.blocked.length + '개 (빨간 줄)'
+    : s.noMin.length ? '소요시간을 넣어 주세요 (' + s.noMin.length + '건 남음)'
+    : '다 올라가면 건별로 시트에 자동 완료 처리됩니다';
+  var go = $('bulkGo');
+  go.disabled = !s.on.length || !!s.blocked.length || !!s.noMin.length;
+  go.textContent = s.on.length ? s.on.length + '건 · ' + files + '장 맡기기' : '맡기기';
+  Array.prototype.forEach.call(document.querySelectorAll('#bulkList .b-row'), function (li) {
+    var g = bulk.groups[+li.getAttribute('data-idx')];
+    li.classList.toggle('need-min', g.on && !g.minutes);
+  });
+}
+
+function submitBulk() {
+  if (!bulk || $('bulkGo').disabled) return;
+  var s = bulkReady();
+  s.on.forEach(function (g) {
+    var t = taskByKey(g.key);
+    jobs.push({
+      id: ++jobSeq, mode: 'upload', task: t, key: t.key, designer: chosenDesigner, minutes: g.minutes, targetId: null,
+      items: g.files.map(function (f) { return { file: f, thumb: '', state: 'wait', progress: 0 }; }),
+      state: 'queued', error: '', createdAt: Date.now()
+    });
+  });
+  var added = jobs.slice(-s.on.length);
+  closeBulk();
+  openQueue();
+  renderQueue();
+  if (view === 'todo' && current) render(current);
+  toast(added.length + '건을 맡겼습니다. 다 올라가면 시트에 자동으로 완료 처리됩니다.');
+  added.forEach(runJob); // 준비(폴더 확인)는 serialPrep 으로 한 건씩, 파일 전송은 FILE_SLOTS 만큼 동시에
+}
+
 // ───────────────────────── 끌어다 놓기 (①② ) ─────────────────────────
 var dragDepth = 0;
 function hasFiles(e) { return e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') >= 0; }
@@ -1093,8 +1254,24 @@ window.addEventListener('drop', function (e) {
   document.body.classList.remove('dragging');
   clearTargets();
   if (!hasFiles(e) || !e.dataTransfer.files.length) return;
-  var files = Array.prototype.slice.call(e.dataTransfer.files);
   var row = rowAt(e);
+  // 폴더가 섞여 있으면: 요청 행 위 = 그 요청에 폴더 속 이미지를 모두, 그 밖 = 폴더째 올리기(여러 요청 짝짓기)
+  // (항목 목록은 drop 이벤트 안에서만 읽을 수 있어 여기서 바로 꺼내 둔다)
+  var entries = Array.prototype.map.call(e.dataTransfer.items || [], function (it) { return it.webkitGetAsEntry ? it.webkitGetAsEntry() : null; })
+    .filter(Boolean);
+  if (entries.some(function (en) { return en.isDirectory; })) {
+    var rowKey = row && row.getAttribute('data-key'), isDone = row && row.classList.contains('drow');
+    readEntries(entries).then(function (list) {
+      if (!rowKey) { if (view === 'done') showView('todo'); openBulk(list); return; }
+      var imgs = list.map(function (x) { return x.file; }).filter(function (f) { return ALLOWED.test(f.name); });
+      if (!imgs.length) { toast('놓은 폴더에 JPG·PNG 이미지가 없습니다.'); return; }
+      if (isDone) { var x = doneByKey(rowKey); if (x) openRevision(x, imgs); }
+      else { var t = taskByKey(rowKey); if (t) { cancelPick(); openPanel(t, imgs); } }
+    });
+    return;
+  }
+  if (bulk) return; // 확인 표가 열려 있는 동안 낱장은 받지 않음
+  var files = Array.prototype.slice.call(e.dataTransfer.files);
   if (row) {                                   // ① 요청 행 위
     var t = taskByKey(row.getAttribute('data-key'));
     if (row.classList.contains('drow')) { var x = doneByKey(row.getAttribute('data-key')); if (x) openRevision(x, files); } // 완료 행 → 수정본
@@ -1149,10 +1326,19 @@ $('qHead').addEventListener('click', function () {
 document.addEventListener('keydown', function (e) {
   if (e.key !== 'Escape') return;
   if (!$('acctMenu').hidden) toggleMenu(false);
+  else if (bulk) closeBulk();
   else if (picked) cancelPick(); else closePanel();
 });
 $('fileInput').addEventListener('change', function () { addFiles(this.files); this.value = ''; });
-
+// [폴더째 올리기] 버튼 → 폴더 선택 창 (폴더 하나를 고르면 그 안의 지점 폴더들을 모두)
+$('dirInput').addEventListener('change', function () {
+  var list = Array.prototype.map.call(this.files, function (f) { return { file: f, path: f.webkitRelativePath || f.name }; });
+  this.value = '';
+  if (list.length) openBulk(list);
+});
+$('bulkClose').addEventListener('click', closeBulk);
+$('bulkCancel').addEventListener('click', closeBulk);
+$('bulkGo').addEventListener('click', submitBulk);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 $('ver').textContent = 'v' + CLIENT_VERSION;
 chosenDesigner = store('designer'); // 이 PC에서 마지막으로 고른 디자이너

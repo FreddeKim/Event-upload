@@ -91,9 +91,29 @@
   </button>
   <ul class="q-list" id="qList"></ul>
 </section>
+<!-- 폴더째 올리기: 놓은 폴더를 요청과 짝지은 확인 표 (건별 소요시간) → 모두 대기열로 -->
+<div class="bulk-back" id="bulk" hidden>
+  <section class="bulk-card" role="dialog" aria-modal="true" aria-labelledby="bulkTitle">
+    <header class="b-head">
+      <div>
+        <h2 id="bulkTitle">폴더째 올리기</h2>
+        <div class="b-sub" id="bulkSub"></div>
+      </div>
+      <button class="x" id="bulkClose" type="button" aria-label="닫기">×</button>
+    </header>
+    <ul class="b-list" id="bulkList"></ul>
+    <footer class="b-foot">
+      <span class="info" id="bulkInfo"></span>
+      <button type="button" class="btn" id="bulkCancel">닫기</button>
+      <button type="button" class="btn primary" id="bulkGo" disabled>맡기기</button>
+    </footer>
+  </section>
+</div>
+<input type="file" id="dirInput" webkitdirectory multiple hidden>
 <div class="toast" id="toast" hidden role="status"></div>
 
 <script src="bridge-client.js"></script>
+<script src="bulk.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

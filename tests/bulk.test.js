@@ -1,0 +1,85 @@
+// 폴더째 올리기: 로컬 폴더 경로 → 남은 요청 짝짓기
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const BULK = require('../pwa/bulk.js');
+
+const T = (key, country, branch, purpose, eventKey) => ({ key, country, branch, branchFolder: branch.replace(/^\d+\.\s*닥터에버스\s*/, ''), purpose, eventKey });
+const tasks = [
+  T('cn-jamsil-p', '중국', '3. 닥터에버스 잠실', '인쇄용', 'popup'),
+  T('cn-jamsil-r', '중국', '3. 닥터에버스 잠실', '리사이징', 'popup'),
+  T('cn-gangnam-p', '중국', '1. 닥터에버스 강남', '인쇄용', 'popup'),
+  T('jp-jamsil-p', '일본', '3. 닥터에버스 잠실', '인쇄용', 'popup'),
+  T('cn-mokdong-p1', '중국', '7. 닥터에버스 목동', '인쇄용', 'popup'),
+  T('cn-mokdong-p2', '중국', '7. 닥터에버스 목동', '인쇄용', 'weekday'),
+];
+const f = (name) => ({ name, size: 1 });
+const E = (path) => ({ file: f(path.split('/').pop()), path });
+const byFolder = (r) => Object.fromEntries(r.groups.map(g => [g.folder, g]));
+
+test('국가 폴더째: 지점/용도/images 구조를 요청별로 묶고 짝짓기', () => {
+  const r = BULK.groupEntries([
+    E('중국/잠실/인쇄용/images/a.jpg'), E('중국/잠실/인쇄용/images/b.jpg'),
+    E('중국/잠실/리사이징/images/a.jpg'),
+    E('중국/강남점/인쇄용/images/c.png'),
+    E('중국/잠실/인쇄용/작업.psd'),
+  ], tasks);
+  const g = byFolder(r);
+  assert.equal(r.ignored, 1);                       // psd 제외
+  assert.equal(g['중국/잠실/인쇄용'].key, 'cn-jamsil-p'); // 국가 단서로 일본 잠실과 구분
+  assert.equal(g['중국/잠실/인쇄용'].files.length, 2);
+  assert.equal(g['중국/잠실/리사이징'].key, 'cn-jamsil-r');
+  assert.equal(g['중국/강남점/인쇄용'].key, 'cn-gangnam-p'); // "강남점" = 강남
+});
+
+test('국가 단서가 없으면 같은 지점·용도 요청이 여럿 → 자동으로 고르지 않음', () => {
+  const r = BULK.groupEntries([E('잠실/인쇄용/images/a.jpg')], tasks);
+  const g = r.groups[0];
+  assert.equal(g.key, null);
+  assert.deepEqual([...g.candidates].sort(), ['cn-jamsil-p', 'jp-jamsil-p']);
+  assert.match(g.reason, /직접 골라/);
+});
+
+test('이벤트 단서로 같은 지점의 팝업/평일 구분', () => {
+  const r = BULK.groupEntries([E('중국 평일이벤트/목동/인쇄용/a.jpg'), E('중국 팝업1차/목동/인쇄용/a.jpg')], tasks);
+  const g = byFolder(r);
+  assert.equal(g['중국 평일이벤트/목동/인쇄용'].key, 'cn-mokdong-p2');
+  assert.equal(g['중국 팝업1차/목동/인쇄용'].key, 'cn-mokdong-p1');
+});
+
+test('지점 폴더를 못 찾거나 맞는 요청이 없으면 사유와 함께 남김', () => {
+  const r = BULK.groupEntries([E('기타/images/a.jpg'), E('중국/잠실/인쇄용/a.jpg'), E('태국/잠실/인쇄용/a.jpg')], tasks);
+  const g = byFolder(r);
+  assert.equal(g['기타/images'].key, null);
+  assert.match(g['기타/images'].reason, /지점 폴더/);
+  assert.equal(g['태국/잠실/인쇄용'].key, null);
+  assert.match(g['태국/잠실/인쇄용'].reason, /없습니다/);
+});
+
+test('두 폴더가 같은 요청과 맞으면 둘 다 직접 선택', () => {
+  const r = BULK.groupEntries([E('중국/잠실/인쇄용/a.jpg'), E('중국_수정/잠실/인쇄/a.jpg')], tasks);
+  r.groups.forEach(g => { assert.equal(g.key, null); assert.match(g.reason, /같은 요청/); });
+  // 사용자가 같은 요청을 두 번 고르면 conflicts 로 잡힘
+  r.groups.forEach(g => { g.key = 'cn-jamsil-p'; });
+  assert.equal(BULK.conflicts(r.groups).length, 2);
+});
+
+test('images 아래 하위 폴더에 같은 이름이 있으면 하나만 (중복 업로드 방지)', () => {
+  const r = BULK.groupEntries([E('중국/잠실/인쇄용/images/a.jpg'), E('중국/잠실/인쇄용/images/old/a.jpg')], tasks);
+  assert.equal(r.groups[0].files.length, 1);
+  assert.deepEqual([...r.groups[0].dupes], ['a.jpg']);
+});
+
+test('지점명 정규화', () => {
+  assert.equal(BULK.branchKey('24. 닥터에버스 광주상무'), '광주상무');
+  assert.equal(BULK.branchKey('광주 상무점'), '광주상무');
+  assert.equal(BULK.purposeOfName('리사이즈'), '리사이징');
+  assert.equal(BULK.purposeOfName('인쇄용(A4)'), '인쇄용');
+});
+
+test('지점 폴더 이름에 군더더기가 붙어 있어도 (국가·"점"·수정본 표시)', () => {
+  const r = BULK.groupEntries([E('작업/일본 잠실점 (최종수정본)/인쇄용/a.jpg'), E('작업/중국_명동/a.jpg')],
+    tasks.concat([T('cn-myeongdong-p', '중국', '20. 닥터에버스 명동', '인쇄용', 'popup')]));
+  const g = byFolder(r);
+  assert.equal(g['작업/일본 잠실점 (최종수정본)/인쇄용'].key, 'jp-jamsil-p');
+  assert.equal(g['작업/중국_명동'].key, 'cn-myeongdong-p'); // 용도 폴더가 없어도 후보가 하나면 정함
+});
