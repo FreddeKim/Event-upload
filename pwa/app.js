@@ -10,7 +10,7 @@
  *  ③ 탐색기 우클릭 → 연결 프로그램 → 팝업 업로드 (File Handling) → 어느 요청에 올릴지 고르기
  */
 // 서버(Code.gs·Core.gs) 버전과 같아야 한다 — tests/version.test.js 가 검사
-var CLIENT_VERSION = '2026.12.04-1';
+var CLIENT_VERSION = '2026.12.04-2';
 var DRIVE_UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files';
 var PARALLEL = 3;
 var ALLOWED = /\.(jpe?g|png)$/i;
@@ -1135,8 +1135,9 @@ function renderBulk() {
   var auto = groups.filter(function (g) { return g.auto; }).length;
   // 모든 폴더가 같은 바깥 폴더("중국작업/…") 안이면 줄마다 반복하지 않고 제목 아래 한 번만
   var root = groups[0].folder.split('/')[0];
-  var shared = groups.length > 1 && groups.every(function (g) { return g.folder.indexOf(root + '/') === 0; }) ? root + '/' : '';
-  $('bulkSub').textContent = (shared ? '「' + root + '」 안의 ' : '') + '폴더 ' + groups.length + '개 중 ' + auto + '개를 요청과 자동으로 짝지었습니다' +
+  var shared = groups.length > 1 && groups.every(function (g) { return g.folder === root || g.folder.indexOf(root + '/') === 0; }) ? root + '/' : '';
+  var unit = groups.some(function (g) { return g.split; }) ? '묶음 ' : '폴더 '; // 파일 이름으로 나뉘면 폴더 수가 아님
+  $('bulkSub').textContent = (shared ? '「' + root + '」 안의 ' : '') + unit + groups.length + '개 중 ' + auto + '개를 요청과 자동으로 짝지었습니다' +
     (bulk.ignored ? ' · 이미지가 아닌 파일 ' + bulk.ignored + '개 제외' : '');
   ul.innerHTML = '';
   var tasks = bulkTasks();
@@ -1169,10 +1170,17 @@ function renderBulk() {
       if (next) next.focus(); else submitBulk();
     });
 
-    var extra = g.files.length + '장' + (g.dupes.length ? ' · 같은 이름 ' + g.dupes.length + '개 제외' : '');
+    // 폴더·파일 이름에서 읽은 단서 ("영어 · 11월 1차 · 리사이징") — 한 폴더가 여러 요청으로 나뉘었을 때 구분
+    var clue = BULK.describe(g.clues);
+    var folder = g.folder === shared.slice(0, -1) ? '' : g.folder.slice(shared.length); // 바깥 폴더 자체면 빈 값
+    // 한 폴더가 파일 이름 단서로 여러 요청에 나뉘었으면 단서("영어 · 12월 2차 · 리사이징")를 굵게, 폴더는 작게
+    var label = g.split && clue ? clue : (folder || g.folder);
+    var extra = [g.split && clue ? folder : clue, g.files.length + '장', g.dupes.length ? '같은 이름 ' + g.dupes.length + '개 제외' : '']
+      .filter(Boolean).join(' · ');
+    var tip = g.files.slice(0, 6).map(function (f) { return f.name; }).join('\n') + (g.files.length > 6 ? '\n… 외 ' + (g.files.length - 6) + '개' : '');
     ul.appendChild(el('li', { cls: 'b-row' + (g.on ? ' on' : '') + (g.on && block ? ' bad' : ''), style: t ? '--shade:' + SHADE[t.country] : '', 'data-idx': String(idx) }, [
       el('label', { cls: 'b-chk' }, [chk]),
-      el('div', { cls: 'b-folder' }, [el('b', { text: g.folder.slice(shared.length), title: g.folder }), el('small', { text: extra })]),
+      el('div', { cls: 'b-folder', title: tip }, [el('b', { text: label }), el('small', { text: extra })]),
       el('div', { cls: 'b-req' }, [sel, block && g.on ? el('small', { cls: 'b-why', text: block }) : !g.on && !g.key ? el('small', { cls: 'b-why', text: g.reason }) : null]),
       el('label', { cls: 'b-min' }, [min, '분'])
     ]));

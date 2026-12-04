@@ -3,7 +3,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const BULK = require('../pwa/bulk.js');
 
-const T = (key, country, branch, purpose, eventKey) => ({ key, country, branch, branchFolder: branch.replace(/^\d+\.\s*닥터에버스\s*/, ''), purpose, eventKey });
+const T = (key, country, branch, purpose, eventKey) => ({ key, country, branch, branchFolder: branch.replace(/^\d+\.\s*닥터에버스\s*/, ''), purpose, eventKey,
+  round: eventKey === 'popup' ? 1 : null }); // 실제 시트처럼 팝업은 차수가 있음
 const tasks = [
   T('cn-jamsil-p', '중국', '3. 닥터에버스 잠실', '인쇄용', 'popup'),
   T('cn-jamsil-r', '중국', '3. 닥터에버스 잠실', '리사이징', 'popup'),
@@ -50,7 +51,7 @@ test('지점 폴더를 못 찾거나 맞는 요청이 없으면 사유와 함께
   const r = BULK.groupEntries([E('기타/images/a.jpg'), E('중국/잠실/인쇄용/a.jpg'), E('태국/잠실/인쇄용/a.jpg')], tasks);
   const g = byFolder(r);
   assert.equal(g['기타/images'].key, null);
-  assert.match(g['기타/images'].reason, /지점 폴더/);
+  assert.match(g['기타/images'].reason, /지점을 찾지/);
   assert.equal(g['태국/잠실/인쇄용'].key, null);
   assert.match(g['태국/잠실/인쇄용'].reason, /없습니다/);
 });
@@ -82,4 +83,51 @@ test('지점 폴더 이름에 군더더기가 붙어 있어도 (국가·"점"·�
   const g = byFolder(r);
   assert.equal(g['작업/일본 잠실점 (최종수정본)/인쇄용'].key, 'jp-jamsil-p');
   assert.equal(g['작업/중국_명동'].key, 'cn-myeongdong-p'); // 용도 폴더가 없어도 후보가 하나면 정함
+});
+
+// ── 파일 이름 단서: [언어]연월_지점_N월 N차) 제목_용도_번호 ──
+const R = (key, country, branch, purpose, round, month = 11) =>
+  Object.assign(T(key, country, branch, purpose, 'popup'), { round, month, yymm: '26' + String(month).padStart(2, '0') });
+const rTasks = [
+  R('en-1-r', '영어', '3. 닥터에버스 잠실', '리사이징', 1),
+  R('en-2-r', '영어', '3. 닥터에버스 잠실', '리사이징', 2),
+  R('tw-3-p', '대만', '3. 닥터에버스 잠실', '인쇄용', 3),
+  R('cn-3-p', '중국', '3. 닥터에버스 잠실', '인쇄용', 3),
+];
+const EN1 = n => `[영어]2611_잠실_26년 11월 1차) 11월 이니까 10%추가할인+1회 더 드림!_SNS_${n}.jpg`;
+const EN2 = n => `[영어]2611_잠실_26년 11월 2차) 다른 제목_SNS_${n}.jpg`;
+const TW3 = n => `[중국번체]2611_잠실_26년 11월 3차) 혜택에 다 걸었다! 에버스 ALL-IN 세일🔥_인쇄(2열)_${n}.png`;
+
+test('파일 이름 단서 읽기 (번체=대만, SNS=리사이징, "1회"는 차수 아님)', () => {
+  const set = { '잠실': 1 };
+  assert.deepEqual({ ...BULK.cluesOf(EN1(2), set, true) },
+    { country: '영어', branch: '잠실', purpose: '리사이징', round: 1, month: 11, yymm: '2611', event: 'popup' });
+  const tw = BULK.cluesOf(TW3(1), set, true);
+  assert.equal(tw.country, '대만'); assert.equal(tw.purpose, '인쇄용'); assert.equal(tw.round, 3);
+});
+
+test('폴더 이름에 차수가 없어도 파일 이름으로 1차·2차 구분', () => {
+  const r = BULK.groupEntries([E('작업/잠실/' + EN1(1)), E('작업/잠실/' + EN1(2)), E('작업/잠실/' + EN2(1))], rTasks);
+  const keys = r.groups.map(g => [g.key, g.files.length]).sort();
+  assert.deepEqual(keys, [['en-1-r', 2], ['en-2-r', 1]]);  // 한 폴더 → 두 요청으로 나뉨
+});
+
+test('평평한 폴더 하나에 여러 국가·차수 파일이 섞여 있어도 파일별로 짝', () => {
+  const r = BULK.groupEntries([E('이번주/' + EN1(1)), E('이번주/' + TW3(1)), E('이번주/' + TW3(2))], rTasks);
+  const got = Object.fromEntries(r.groups.map(g => [g.key, g.files.length]));
+  assert.deepEqual(got, { 'en-1-r': 1, 'tw-3-p': 2 });       // 번체 → 대만 (중국 요청과 구분)
+});
+
+test('폴더(인쇄용)와 파일 이름(SNS)이 다르면 자동 선택하지 않음', () => {
+  const r = BULK.groupEntries([E('작업/잠실/인쇄용/' + EN1(1))], rTasks);
+  assert.equal(r.groups[0].key, null);
+  assert.match(r.groups[0].reason, /용도.*다릅니다/);
+});
+
+test('화면 스크립트 문법 검사 (배포 전에 깨진 파일을 잡기)', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  for (const f of ['app.js', 'bulk.js', 'bridge-client.js', 'sw.js']) {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'pwa', f), 'utf8');
+    assert.doesNotThrow(() => new Function(src), f);
+  }
 });
