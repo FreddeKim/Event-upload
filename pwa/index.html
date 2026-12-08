@@ -110,6 +110,10 @@
   </section>
 </div>
 <input type="file" id="dirInput" webkitdirectory multiple hidden>
+<!-- 끌어다 놓는 동안: 어디에 놓으면 무엇이 되는지 (마우스는 그대로 통과) -->
+<div class="drop-guide" id="dropGuide" aria-hidden="true">
+  <div class="dg-card"><i class="dg-icon"></i><div><b id="dgTitle"></b><div id="dgSub"></div></div></div>
+</div>
 <div class="toast" id="toast" hidden role="status"></div>
 
 <script src="bridge-client.js"></script>

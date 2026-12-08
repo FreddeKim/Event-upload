@@ -10,7 +10,7 @@
  *  ③ 탐색기 우클릭 → 연결 프로그램 → 팝업 업로드 (File Handling) → 어느 요청에 올릴지 고르기
  */
 // 서버(Code.gs·Core.gs) 버전과 같아야 한다 — tests/version.test.js 가 검사
-var CLIENT_VERSION = '2026.12.04-2';
+var CLIENT_VERSION = '2026.12.08-1';
 var DRIVE_UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files';
 var PARALLEL = 3;
 var ALLOWED = /\.(jpe?g|png)$/i;
@@ -1251,16 +1251,62 @@ window.addEventListener('dragover', function (e) {
   var row = rowAt(e);
   if (row && !row.classList.contains('drop-target')) { clearTargets(); row.classList.add('drop-target'); }
   if (!row) clearTargets();
+  dropGuide(row, e);
 });
+
+/**
+ * 끌고 있는 동안 안내: 브라우저는 "+복사"만 보여줘서 어디에 놓아야 하는지 알기 어렵다는 피드백.
+ *  · 행이 아닌 곳 → 화면 전체가 받는 칸으로 바뀌고 "폴더째 올리기"
+ *  · 요청 행 위   → 아래쪽에 "이 요청 하나에 담기 · 잠실 인쇄용 …" (+ 행 강조)
+ *  · 열린 서랍 위 → 서랍의 받는 칸이 강조되므로 안내 숨김
+ */
+var guideKey = '';
+function dropGuide(row, e) {
+  var body = document.body;
+  var onDrawer = panel && e.target.closest && e.target.closest('#drawer');
+  var mode = bulk ? 'none' : onDrawer ? 'none' : row ? 'row' : 'free';
+  var title = '', sub = '';
+  if (mode === 'row') {
+    var key = row.getAttribute('data-key');
+    if (row.classList.contains('drow')) {
+      var x = doneByKey(key);
+      title = '수정본으로 올리기';
+      sub = (x ? x.country + ' ' + (x.branchFolder || x.branch) + ' ' + x.purpose : '') + ' — 같은 이름은 새 버전으로 교체';
+    } else {
+      var t = taskByKey(key);
+      title = '이 요청 하나에 담기';
+      sub = (t ? taskLabel(t) : '') + ' — 인쇄용·리사이징을 한 번에 넣으려면 줄이 아닌 곳에 놓으세요';
+    }
+  } else if (mode === 'free') {
+    title = '여기에 놓으세요';
+    sub = ['폴더|폴더·파일 이름으로 요청을 찾아 한 번에 짝짓기 (인쇄용·리사이징 함께)',
+      panel ? '이미지|지금 열린 요청에 추가' : '이미지|어느 요청에 올릴지 고르기'];
+  }
+  var k = mode + '|' + title + '|' + String(sub);
+  if (k === guideKey) return;
+  guideKey = k;
+  body.classList.toggle('drag-free', mode === 'free');
+  body.classList.toggle('drag-row', mode === 'row');
+  $('dgTitle').textContent = title;
+  var box = $('dgSub');
+  box.innerHTML = '';
+  // 여러 줄 안내: "폴더|설명" → [폴더] 설명
+  (Array.isArray(sub) ? sub : [sub]).forEach(function (line) {
+    var parts = String(line).split('|');
+    box.appendChild(parts.length > 1 ? el('span', { cls: 'dg-line' }, [el('em', { text: parts[0] }), parts[1]]) : el('span', { text: line }));
+  });
+}
+function endGuide() { guideKey = ''; document.body.classList.remove('drag-free', 'drag-row'); }
 window.addEventListener('dragleave', function (e) {
   if (!hasFiles(e)) return;
-  if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dragging'); clearTargets(); }
+  if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dragging'); clearTargets(); endGuide(); }
 });
 window.addEventListener('drop', function (e) {
   e.preventDefault(); // 브라우저가 이미지를 열어버리지 않도록
   dragDepth = 0;
   document.body.classList.remove('dragging');
   clearTargets();
+  endGuide();
   if (!hasFiles(e) || !e.dataTransfer.files.length) return;
   var row = rowAt(e);
   // 폴더가 섞여 있으면: 요청 행 위 = 그 요청에 폴더 속 이미지를 모두, 그 밖 = 폴더째 올리기(여러 요청 짝짓기)
