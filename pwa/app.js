@@ -10,7 +10,7 @@
  *  ③ 탐색기 우클릭 → 연결 프로그램 → 팝업 업로드 (File Handling) → 어느 요청에 올릴지 고르기
  */
 // 서버(Code.gs·Core.gs) 버전과 같아야 한다 — tests/version.test.js 가 검사
-var CLIENT_VERSION = '2026.12.18-1';
+var CLIENT_VERSION = '2026.12.18-2';
 var DRIVE_UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files';
 var PARALLEL = 3;
 var ALLOWED = /\.(jpe?g|png)$/i;
@@ -55,12 +55,13 @@ function call(fn) {
 function connect() {
   var url = store('execUrl') || DEFAULT_EXEC_URL;
   if (!url) return showSetup();
-  setState('회사 계정으로 연결하는 중…');
+  if (!current) { setState('회사 계정으로 연결하는 중…'); showSnapshot(); }
   if (bridge && bridge.frame) bridge.frame.remove();
   bridge = null;
   var local = /^http:\/\/(127\.0\.0\.1|localhost)/.test(url);
   PopupBridge.connect(url, local ? { allowOrigin: LOCAL_ORIGIN } : {})
-    .then(function (b) { bridge = b; $('refresh').disabled = false; return checkAccount().then(load); })
+    // 계정 확인과 업무 목록은 서로 상관없으므로 동시에 (예전엔 계정 확인이 끝나야 목록을 요청해 왕복 1번만큼 늦었음)
+    .then(function (b) { bridge = b; $('refresh').disabled = false; checkAccount(); return load(); })
     .catch(function (e) {
       if (e.frame) e.frame.remove();
       setAccount({ state: 'fail', error: e.message });
@@ -175,19 +176,60 @@ function setState(msg, isError) {
   list.appendChild(el('div', { cls: 'state' + (isError ? ' error' : ''), text: msg }));
 }
 
+var loadSeq = 0;
 function load() {
   $('refresh').disabled = true;
   if (!current) setState('협업 시트와 드라이브 폴더를 확인하는 중…');
+  else if (current.stale) render(current);           // "새로 불러오는 중" 표시
+  var seq = ++loadSeq, t0 = Date.now();
   return call('apiGetTasks', chosenDesigner)
     .then(function (r) {
+      if (seq !== loadSeq) return;                      // 더 나중에 부른 요청이 있으면 그 결과를 씀
       $('refresh').disabled = false; current = r;
+      showTiming(r.timing, Date.now() - t0);
+      saveSnapshot(r);
       // 완료 처리가 끝난 요청은 시트에서 빠졌으니 대기열 기록도 행과 연결을 끊음 (목록에서 자연히 사라짐)
       render(r);
     })
     .catch(function (e) {
+      if (seq !== loadSeq) return;
       $('refresh').disabled = false;
+      if (current && current.stale) { current.loadError = e.message; render(current); return; } // 지난 목록은 그대로 두고 알림
       if (view === 'todo') setState('불러오지 못했습니다: ' + e.message, true);
     });
+}
+
+// ── 지난 목록 먼저 보여 주기: 앱을 열면 서버 응답(수 초)을 기다리지 않고 직전 목록을 바로 표시 ──
+// 지난 목록이 보이는 동안에는 올리기를 막는다 (그사이 시트가 바뀌었을 수 있음). 새 목록이 오면 바꿔 끼움.
+var SNAPSHOT_KEY = 'lastTasks';
+function saveSnapshot(r) {
+  try { store(SNAPSHOT_KEY, JSON.stringify({ designer: chosenDesigner || '', at: Date.now(), data: r })); } catch (e) { /* 저장 공간 부족 등 — 무시 */ }
+}
+function showSnapshot() {
+  var snap = null;
+  try { snap = JSON.parse(store(SNAPSHOT_KEY) || 'null'); } catch (e) { snap = null; }
+  if (!snap || !snap.data || (snap.designer || '') !== (chosenDesigner || '')) return;
+  if (Date.now() - snap.at > 7 * 24 * 3600 * 1000) return;     // 일주일 넘은 건 보여주지 않음
+  current = snap.data;
+  current.stale = true;
+  current.staleAt = snap.at;
+  render(current);
+}
+/** 지난 목록을 보고 있으면 안내하고 false (올리기·폴더째 올리기 막기) */
+function ensureFresh() {
+  if (!current || !current.stale) return true;
+  toast('최신 업무 목록을 불러오는 중입니다. 잠시 후 다시 해 주세요.');
+  return false;
+}
+
+/** 속도 측정값: 버전 표시에 마우스를 올리면 보임 (콘솔에도 기록) */
+function showTiming(tm, roundTripMs) {
+  var sec = function (ms) { return (ms / 1000).toFixed(1) + '초'; };
+  var text = '업무 목록 ' + sec(roundTripMs);
+  if (tm) text += ' (서버 ' + sec(tm.totalMs) + ': 시트 ' + sec(tm.sheetMs) + ' · ' + tm.rows + '행, 드라이브 폴더 조회 ' +
+    tm.listCalls + '회 ' + sec(tm.driveMs) + ', 캐시 ' + tm.listCacheHits + '회' + (tm.driveApi ? '' : ', 느린 방식') + ')';
+  $('ver').title = text;
+  if (window.console) console.info('[속도] ' + text);
 }
 
 function renderVersion(v) {
@@ -339,9 +381,14 @@ function render(r) {
   h1.appendChild(document.createTextNode(r.tasks.length ? '남은 요청 ' : '남은 요청이 없습니다'));
   if (r.tasks.length) { h1.appendChild(el('b', { text: String(r.tasks.length) })); h1.appendChild(document.createTextNode('건')); }
   var bulkBtn = r.tasks.length ? el('button', { cls: 'bulk-btn', type: 'button', title: '지점 폴더 여러 개를 한 번에 — 폴더 이름으로 요청을 찾아 짝짓습니다 (폴더를 목록에 끌어다 놓아도 됩니다)', text: '폴더째 올리기' }) : null;
-  if (bulkBtn) bulkBtn.addEventListener('click', function () { $('dirInput').click(); });
+  if (bulkBtn) bulkBtn.addEventListener('click', function () { if (ensureFresh()) $('dirInput').click(); });
   var head = el('div', { cls: 'lead' }, [h1, designerPicker(r), sheetButton(r.sheetUrl), bulkBtn,
-    el('span', { cls: 'meta', text: '제외: 완료 ' + ex.done + ', 홈페이지 ' + ex.homepage + ', 다른 디자이너 ' + ex.otherDesigner + ' (' + r.loadedAt + ' 기준)' })]);
+    r.stale
+      ? el('span', { cls: 'stale' + (r.loadError ? ' err' : ''), text: r.loadError
+          ? '지난 목록(' + staleTime(r.staleAt) + ' 기준)입니다 · 새로 불러오지 못했습니다: ' + r.loadError
+          : '지난 목록(' + staleTime(r.staleAt) + ' 기준) · 최신 목록 불러오는 중…' })
+      : el('span', { cls: 'meta', text: '제외: 완료 ' + ex.done + ', 홈페이지 ' + ex.homepage + ', 다른 디자이너 ' + ex.otherDesigner + ' (' + r.loadedAt + ' 기준)' })]);
+  document.body.classList.toggle('is-stale', !!r.stale);
   var lead = $('lead');
   lead.innerHTML = '';
   lead.appendChild(head);
@@ -375,6 +422,11 @@ function render(r) {
   r.problems.forEach(function (t) {
     pl.appendChild(el('div', { cls: 'problem', text: t.row + '행 ' + (t.account || '-') + ' / ' + (t.branch || '-') + ' / ' + (t.keyword || '-') + ': ' + t.issues.join(', ') }));
   });
+}
+
+function staleTime(at) {
+  var d = new Date(at), today = new Date().toDateString() === d.toDateString();
+  return (today ? '' : (d.getMonth() + 1) + '/' + d.getDate() + ' ') + d.toTimeString().slice(0, 5);
 }
 
 function rowEl(t) {
@@ -648,6 +700,7 @@ function renderExisting(fs) {
 }
 
 function openPanel(t, files) {
+  if (!ensureFresh()) return;
   // 이미 올리는 중인 요청이면 서랍을 다시 열지 않음 (같은 요청을 두 번 완료 처리하는 일 방지)
   var running = jobFor(t.key);
   if (running) {
@@ -1108,6 +1161,7 @@ function bulkTasks() {
  */
 function openBulk(entries, row) {
   if (!current) { toast('요청 목록을 불러온 뒤에 다시 놓아 주세요.'); return true; }
+  if (!ensureFresh()) return true;
   var r, title = '폴더째 올리기';
   if (row) {
     var bk = BULK.branchKey(row.branchFolder || row.branch);

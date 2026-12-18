@@ -3,7 +3,7 @@
  * 시트/드라이브 접근은 여기서만 하고, 해석 로직은 Core.gs 에 맡긴다.
  */
 // 배포 버전 — Core.gs 의 VERSION, Index.html 의 CLIENT_VERSION 과 항상 같게
-var CODE_VERSION = '2026.12.18-1';
+var CODE_VERSION = '2026.12.18-2';
 
 function doGet(e) {
   // PWA 연결 다리: 웹앱URL?bridge=1 — PWA 화면 안에 숨은 iframe 으로 뜬다
@@ -54,16 +54,21 @@ function designerFor_(cfg, values, requested) {
 
 /** 클라이언트: 고른 디자이너(없으면 내 계정 기준)의 미완료 요청 목록 */
 function apiGetTasks(designer) {
+  var t0 = Date.now();
   var cfg = getConfig();
   var values = readSheet_(cfg).values;
+  var t1 = Date.now();
   var who = designerFor_(cfg, values, designer);
   var result = CORE.buildTaskList(values, who);
 
-  // 2단계: 각 요청의 경로를 실제 드라이브와 대조 (같은 폴더는 한 번만 조회)
-  var listChildren = makeFolderLister();
+  // 2단계: 각 요청의 경로를 실제 드라이브와 대조 (같은 폴더는 한 번만 조회, 목록 화면은 5분 캐시)
+  var listChildren = makeFolderLister({ cached: true });
   result.tasks.forEach(function (t) {
     t.resolved = CORE.resolvePath(t, cfg.ROOT_FOLDER_ID, listChildren);
   });
+  // 속도 측정 (화면의 버전 표시에 마우스를 올리면 보임)
+  result.timing = { sheetMs: t1 - t0, rows: values.length, driveMs: listChildren.stats.ms, listCalls: listChildren.stats.calls,
+    listCacheHits: listChildren.stats.cacheHits, totalMs: Date.now() - t0, driveApi: typeof Drive !== 'undefined' };
   result.versions = { code: CODE_VERSION, core: CORE.VERSION || null };
   result.designer = who;
   result.designers = CORE.listDesigners(values); // 디자이너 선택 목록
@@ -208,24 +213,60 @@ function apiComplete(key, folderId, minutes, designer) {
 }
 
 /** parentId → 하위 폴더 [{id, name}] (요청 1회 안에서 캐시) */
-function makeFolderLister() {
-  var cache = {};
-  return function (parentId) {
-    if (cache[parentId]) return cache[parentId];
-    var out = [];
-    var it = DriveApp.getFolderById(parentId).getFolders();
-    while (it.hasNext()) {
-      var f = it.next();
-      if (!f.isTrashed()) out.push({ id: f.getId(), name: f.getName() });
+/**
+ * 폴더의 하위 폴더 목록 조회기 (한 번 부른 폴더는 이 실행 안에서 다시 조회하지 않음).
+ *  opts.cached : true 면 사용자 캐시(5분)도 사용 — 목록 화면용. 올리기 직전(apiPrepareUpload)에는 쓰지 않음(항상 새로 조회)
+ *  lister.stats : { calls, cacheHits, ms } 측정값 (apiGetTasks 응답의 timing 으로 화면에 표시)
+ * 속도: Drive API(고급 서비스)로 "휴지통 아닌 하위 폴더의 id·name"을 한 번에 받는다.
+ *       (예전 DriveApp 방식은 폴더마다 휴지통 여부·이름·ID를 따로 물어 요청 수십 건에서 느렸음)
+ *       고급 서비스가 꺼져 있으면 예전 방식으로 동작.
+ */
+var LIST_TTL_SEC = 300;
+function makeFolderLister(opts) {
+  opts = opts || {};
+  var memo = {}, stats = { calls: 0, cacheHits: 0, ms: 0 };
+  var userCache = opts.cached ? CacheService.getUserCache() : null;
+  function fetchKids(parentId) {
+    if (typeof Drive !== 'undefined' && Drive.Files && Drive.Files.list) {
+      var out = [], token = null;
+      do {
+        var res = Drive.Files.list({
+          q: "'" + parentId + "' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false",
+          fields: 'nextPageToken, files(id, name)', pageSize: 1000, pageToken: token || undefined,
+          supportsAllDrives: true, includeItemsFromAllDrives: true, corpora: 'allDrives'
+        });
+        (res.files || []).forEach(function (f) { out.push({ id: f.id, name: f.name }); });
+        token = res.nextPageToken;
+      } while (token);
+      return out;
     }
+    var list = [], it = DriveApp.getFolderById(parentId).getFolders();
+    while (it.hasNext()) { var f = it.next(); if (!f.isTrashed()) list.push({ id: f.getId(), name: f.getName() }); }
+    return list;
+  }
+  var lister = function (parentId) {
+    if (memo[parentId]) return memo[parentId];
+    var t0 = Date.now(), out = null;
+    if (userCache) {
+      try { var hit = userCache.get('ls:' + parentId); if (hit) { out = JSON.parse(hit); stats.cacheHits++; } } catch (e) { out = null; }
+    }
+    if (!out) {
+      out = fetchKids(parentId);
+      stats.calls++;
+      if (userCache) { try { userCache.put('ls:' + parentId, JSON.stringify(out), LIST_TTL_SEC); } catch (e) { /* 너무 크면 저장 생략 */ } }
+    }
+    out = out.slice();
     // 방금(10분 안) 이 앱이 만든 폴더인데 드라이브 목록에 아직 안 나온 것 보태기 — 여러 요청을 연달아 올릴 때 같은 폴더 중복 생성 방지
     recentlyCreated_(parentId).forEach(function (f) {
       if (out.some(function (o) { return o.id === f.id; })) return;
       try { if (!DriveApp.getFolderById(f.id).isTrashed()) out.push(f); } catch (e) { /* 지워졌으면 무시 */ }
     });
-    cache[parentId] = out;
+    memo[parentId] = out;
+    stats.ms += Date.now() - t0;
     return out;
   };
+  lister.stats = stats;
+  return lister;
 }
 
 // 드라이브 목록은 방금 만든 폴더를 몇 초 늦게 보여줄 수 있다. 백그라운드 업로드로 같은 회차의 요청 여러 건이
@@ -236,6 +277,7 @@ function rememberCreatedFolder_(parentId, folder) {
   var list = JSON.parse(c.get(k) || '[]');
   list.push({ id: folder.getId(), name: folder.getName() });
   c.put(k, JSON.stringify(list), CREATED_TTL_SEC);
+  try { CacheService.getUserCache().remove('ls:' + parentId); } catch (e) { /* 무시 */ }
 }
 function recentlyCreated_(parentId) {
   try { return JSON.parse(CacheService.getScriptCache().get('kids:' + parentId) || '[]'); } catch (e) { return []; }

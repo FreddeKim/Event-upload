@@ -420,3 +420,12 @@ body.drag-row .dg-card b { font-size: 14.5px; }
 body.drag-row .dg-icon { width: 24px; height: 19px; }
 body.drag-free .reqs { opacity: .6; } /* 받는 칸이 화면 전체라는 걸 보이게 */
 @media (max-width: 760px) { body.drawer-open .drop-guide { right: 0; } }
+
+/* 지난 목록을 먼저 보여 주는 동안 (최신 목록이 오면 사라짐) */
+.lead .stale { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 600; color: var(--rose-deep);
+  background: var(--rose-soft); padding: 4px 12px; border-radius: 999px; }
+.lead .stale::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--rose); animation: pulse .8s ease-in-out infinite alternate; }
+.lead .stale.err { color: var(--err); background: var(--err-soft); }
+.lead .stale.err::before { background: var(--err); animation: none; }
+body.is-stale .reqs { opacity: .72; }
+body.is-stale .req { cursor: progress; }
