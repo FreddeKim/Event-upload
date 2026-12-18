@@ -10,7 +10,7 @@
  *  ③ 탐색기 우클릭 → 연결 프로그램 → 팝업 업로드 (File Handling) → 어느 요청에 올릴지 고르기
  */
 // 서버(Code.gs·Core.gs) 버전과 같아야 한다 — tests/version.test.js 가 검사
-var CLIENT_VERSION = '2026.12.08-1';
+var CLIENT_VERSION = '2026.12.18-1';
 var DRIVE_UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files';
 var PARALLEL = 3;
 var ALLOWED = /\.(jpe?g|png)$/i;
@@ -1099,18 +1099,42 @@ function bulkTasks() {
   return ((current && current.tasks) || []).filter(function (t) { return !jobFor(t.key); });
 }
 
-function openBulk(entries) {
-  if (!current) { toast('요청 목록을 불러온 뒤에 다시 놓아 주세요.'); return; }
+/**
+ * 확인 표 열기.
+ *  row 없음 : 남은 요청 전체에서 짝짓기 (빈 곳에 놓기 · [폴더째 올리기] 버튼)
+ *  row 있음 : 요청 줄 위에 지점 폴더를 놓은 경우 — 그 요청과 국가·지점·이벤트·차수가 같은 요청(= 인쇄용/리사이징 짝)
+ *             안에서만 짝짓고, 이름에 없는 단서는 그 줄에서 채운다.
+ *             폴더·파일 이름에 용도가 없으면(이미지만 있는 폴더) false → 호출한 쪽이 기존처럼 그 요청 서랍을 연다
+ */
+function openBulk(entries, row) {
+  if (!current) { toast('요청 목록을 불러온 뒤에 다시 놓아 주세요.'); return true; }
+  var r, title = '폴더째 올리기';
+  if (row) {
+    var bk = BULK.branchKey(row.branchFolder || row.branch);
+    var sib = bulkTasks().filter(function (x) {
+      return x.country === row.country && BULK.branchKey(x.branchFolder || x.branch) === bk &&
+        x.eventKey === row.eventKey && x.month === row.month && x.round === row.round;
+    });
+    r = BULK.groupEntries(entries, sib, { country: row.country, branch: bk, purpose: row.purpose, event: row.eventKey,
+      round: row.round, month: row.month, yymm: row.yymm });
+    var split = r.groups.some(function (g) { return g.ownPurpose && g.ownPurpose !== row.purpose; });
+    if (!split) return false;
+    title = row.country + ' ' + (row.branchFolder || row.branch) + ' · ' + row.eventLabel + ' — 인쇄용·리사이징 나눠 담기';
+  } else {
+    r = BULK.groupEntries(entries, bulkTasks());
+  }
   cancelPick();
-  var r = BULK.groupEntries(entries, bulkTasks());
-  if (!r.groups.length) { toast('놓은 폴더에 JPG·PNG 이미지가 없습니다.'); return; }
+  if (!r.groups.length) { toast('놓은 폴더에 JPG·PNG 이미지가 없습니다.'); return true; }
   r.groups.forEach(function (g) { g.on = g.auto = !!g.key; g.minutes = ''; });
+  r.title = title;
   bulk = r;
+  $('bulkTitle').textContent = title;
   $('bulk').hidden = false;
   document.body.classList.add('bulk-open');
   renderBulk();
   var first = document.querySelector('#bulkList .b-row.on .b-min input');
   if (first) first.focus();
+  return true;
 }
 
 function closeBulk() {
@@ -1275,7 +1299,7 @@ function dropGuide(row, e) {
     } else {
       var t = taskByKey(key);
       title = '이 요청 하나에 담기';
-      sub = (t ? taskLabel(t) : '') + ' — 인쇄용·리사이징을 한 번에 넣으려면 줄이 아닌 곳에 놓으세요';
+      sub = [t ? taskLabel(t) : '', '폴더|안에 인쇄용·리사이징이 함께 있으면 같은 지점·차수 요청에 나눠 담기'];
     }
   } else if (mode === 'free') {
     title = '여기에 놓으세요';
@@ -1319,8 +1343,12 @@ window.addEventListener('drop', function (e) {
       if (!rowKey) { if (view === 'done') showView('todo'); openBulk(list); return; }
       var imgs = list.map(function (x) { return x.file; }).filter(function (f) { return ALLOWED.test(f.name); });
       if (!imgs.length) { toast('놓은 폴더에 JPG·PNG 이미지가 없습니다.'); return; }
-      if (isDone) { var x = doneByKey(rowKey); if (x) openRevision(x, imgs); }
-      else { var t = taskByKey(rowKey); if (t) { cancelPick(); openPanel(t, imgs); } }
+      if (isDone) { var x = doneByKey(rowKey); if (x) openRevision(x, imgs); return; }
+      var t = taskByKey(rowKey);
+      if (!t) return;
+      // 폴더 안에 인쇄용·리사이징이 함께 있으면 같은 지점·차수의 두 요청으로 나눠 확인 표, 아니면 이 요청 서랍
+      if (!jobFor(t.key) && openBulk(list, t)) return;
+      cancelPick(); openPanel(t, imgs);
     });
     return;
   }

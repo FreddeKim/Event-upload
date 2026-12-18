@@ -93,10 +93,12 @@
    * 파일 목록 → 묶음 목록.
    *  entries: [{ file, path }]  path = 놓은 폴더부터의 상대 경로
    *  tasks  : 남은 요청 (country, branch, branchFolder, purpose, eventKey, month, round, yymm, key …)
+   *  base   : (선택) 요청 줄 위에 놓았을 때 그 요청의 단서. 이름에 없는 단서는 여기서 채우고,
+   *           용도 외의 단서가 이름과 다르면 표시 (다른 국가·차수 파일이 섞인 경우)
    * 반환: { groups, ignored }
-   *  group: { id, folder, clues, mismatch, files, dupes, candidates, key, reason }
+   *  group: { id, folder, clues, ownPurpose, mismatch, files, dupes, candidates, key, reason }
    */
-  function groupEntries(entries, tasks) {
+  function groupEntries(entries, tasks, base) {
     var branchSet = {};
     (tasks || []).forEach(function (t) { var b = branchKey(t.branchFolder || t.branch); if (b) branchSet[b] = true; });
 
@@ -120,13 +122,19 @@
         if (nc[k] != null && fc[k] != null && nc[k] !== fc[k]) mismatch.push(k);
         clues[k] = nc[k] != null ? nc[k] : (fc[k] != null ? fc[k] : null);
       });
-      var base = (cut >= 0 ? segs.slice(0, cut + 1) : segs).join('/') || '(놓은 파일)';
+      var ownPurpose = clues.purpose;   // 이름에서 읽은 용도 (줄 위에 놓았을 때 둘로 나눌지 판단)
+      if (base) FIELDS.forEach(function (k) {
+        if (base[k] == null) return;
+        if (clues[k] == null) clues[k] = base[k];
+        else if (k !== 'purpose' && clues[k] !== base[k] && mismatch.indexOf(k) < 0) mismatch.push(k);
+      });
+      var folderPath = (cut >= 0 ? segs.slice(0, cut + 1) : segs).join('/') || '(놓은 파일)';
       // 같은 폴더라도 파일 이름 단서가 다르면 다른 요청 → 다른 묶음
       var sig = FIELDS.map(function (k) { return clues[k] == null ? '' : clues[k]; }).join('|');
-      var id = base + '#' + sig;
+      var id = folderPath + '#' + sig;
       var g = byId[id];
       if (!g) {
-        g = byId[id] = { id: id, folder: base, clues: clues, mismatch: [], files: [], dupes: [], _seen: {} };
+        g = byId[id] = { id: id, folder: folderPath, clues: clues, ownPurpose: ownPurpose, fromRow: !!base, mismatch: [], files: [], dupes: [], _seen: {} };
         order.push(g);
       }
       mismatch.forEach(function (k) { if (g.mismatch.indexOf(k) < 0) g.mismatch.push(k); });
@@ -174,7 +182,7 @@
       g.key = null; g.reason = '';
       if (!g.clues.branch) g.reason = '지점을 찾지 못했습니다 (폴더·파일 이름)';
       else if (!g.candidates.length) g.reason = '맞는 남은 요청이 없습니다';
-      else if (g.mismatch.length) g.reason = '폴더와 파일 이름의 ' + g.mismatch.map(function (k) { return LABEL[k]; }).join('·') + '이(가) 다릅니다 — 확인 후 골라 주세요';
+      else if (g.mismatch.length) g.reason = g.mismatch.map(function (k) { return LABEL[k]; }).join('·') + '이(가) 서로 다릅니다 (폴더·파일 이름' + (g.fromRow ? '·놓은 줄' : '') + ') — 확인 후 골라 주세요';
       else if (g.candidates.length > 1) g.reason = '맞는 요청이 ' + g.candidates.length + '건이라 직접 골라 주세요';
       else if (claim[g.candidates[0]] > 1) g.reason = '다른 묶음도 같은 요청과 맞습니다 — 직접 골라 주세요';
       else g.key = g.candidates[0];

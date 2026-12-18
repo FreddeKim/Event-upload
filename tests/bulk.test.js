@@ -131,3 +131,26 @@ test('화면 스크립트 문법 검사 (배포 전에 깨진 파일을 잡기)'
     assert.doesNotThrow(() => new Function(src), f);
   }
 });
+
+// ── 요청 줄 위에 지점 폴더째 놓기: 같은 지점·차수의 인쇄용/리사이징으로 나눔 ──
+test('잠실 인쇄용 줄에 "잠실" 폴더(인쇄용+리사이징) → 두 요청으로 나눔', () => {
+  const sib = [R('cn-2-p', '중국', '3. 닥터에버스 잠실', '인쇄용', 2, 12), R('cn-2-r', '중국', '3. 닥터에버스 잠실', '리사이징', 2, 12)];
+  const row = sib[0];
+  const base = { country: '중국', branch: '잠실', purpose: '인쇄용', event: 'popup', round: 2, month: 12, yymm: '2612' };
+  const r = BULK.groupEntries([E('잠실/인쇄용/a.png'), E('잠실/인쇄용/b.png'), E('잠실/리사이징/images/c.jpg'), E('잠실/메모.txt')], sib, base);
+  const got = Object.fromEntries(r.groups.map(g => [g.key, g.files.length]));
+  assert.deepEqual(got, { 'cn-2-p': 2, 'cn-2-r': 1 });
+  assert.equal(r.ignored, 1);
+  assert.ok(r.groups.every(g => g.ownPurpose)); // 이름에서 용도를 읽었음 → 화면은 확인 표로
+  // 하위 폴더 없이 이미지만 → 용도는 놓은 줄 것으로 (화면은 기존처럼 그 요청 서랍)
+  const flat = BULK.groupEntries([E('잠실/a.png')], sib, base);
+  assert.equal(flat.groups[0].ownPurpose, null);
+  assert.equal(flat.groups[0].key, row.key);
+});
+
+test('줄 위에 놓았는데 파일 이름의 국가가 다르면 자동 선택 안 함', () => {
+  const sib = [R('cn-2-r', '중국', '3. 닥터에버스 잠실', '리사이징', 2, 12)];
+  const base = { country: '중국', branch: '잠실', purpose: '리사이징', event: 'popup', round: 2, month: 12, yymm: '2612' };
+  const r = BULK.groupEntries([E('잠실/[영어]2612_잠실_26년 12월 2차) 제목_SNS_1.jpg')], sib, base);
+  assert.equal(r.groups[0].key, null);
+});
