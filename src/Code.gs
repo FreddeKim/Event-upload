@@ -3,7 +3,7 @@
  * 시트/드라이브 접근은 여기서만 하고, 해석 로직은 Core.gs 에 맡긴다.
  */
 // 배포 버전 — Core.gs 의 VERSION, Index.html 의 CLIENT_VERSION 과 항상 같게
-var CODE_VERSION = '2026.12.18-3';
+var CODE_VERSION = '2026.12.18-4';
 
 function doGet(e) {
   // PWA 연결 다리: 웹앱URL?bridge=1 — PWA 화면 안에 숨은 iframe 으로 뜬다
@@ -56,7 +56,7 @@ function designerFor_(cfg, values, requested) {
 function apiGetTasks(designer) {
   var t0 = Date.now();
   var cfg = getConfig();
-  var values = readSheet_(cfg).values;
+  var read = readSheet_(cfg), values = read.values;
   var t1 = Date.now();
   var who = designerFor_(cfg, values, designer);
   var result = CORE.buildTaskList(values, who);
@@ -73,6 +73,7 @@ function apiGetTasks(designer) {
   result.designer = who;
   result.designers = CORE.listDesigners(values); // 디자이너 선택 목록
   result.sheetUrl = 'https://docs.google.com/spreadsheets/d/' + cfg.SHEET_ID + '/edit';
+  result.sheetGid = read.sheet.getSheetId(); // 앱 안 시트 칸을 '글로벌입력' 탭으로 바로 열기
   result.loadedAt = Utilities.formatDate(new Date(), 'Asia/Seoul', 'HH:mm:ss');
   return result;
 }

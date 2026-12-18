@@ -84,6 +84,19 @@
   </footer>
 </aside>
 
+<!-- 협업 시트 칸: [협업 시트 열기]를 눌렀을 때만 연다. 닫아도 시트는 그대로 두어 다시 열 때 바로 보인다 -->
+<aside class="sheetpane" id="sheetPane" hidden aria-label="협업 시트">
+  <div class="sp-resize" id="spResize" title="끌어서 폭 조절" role="separator" aria-orientation="vertical"></div>
+  <header class="sp-head">
+    <b>협업 시트</b>
+    <span class="sp-hint">시트에서 직접 고쳤다면</span>
+    <button type="button" class="btn" id="spReload">목록 새로고침</button>
+    <a class="btn ghost" id="spTab" target="_blank" rel="noopener" title="협업 시트를 새 탭에서 열기">새 탭 ↗</a>
+    <button type="button" class="btn ghost" id="spClose">닫기</button>
+  </header>
+  <iframe id="spFrame" title="협업 시트"></iframe>
+</aside>
+
 <!-- 업로드 대기열: 올리기를 누른 요청들이 뒤에서 올라가고, 끝나면 시트에 자동 완료 처리 -->
 <section class="queue" id="queue" hidden aria-live="polite">
   <button class="q-head" id="qHead" type="button" aria-expanded="true">

@@ -19,6 +19,7 @@
   --radius-s: 6px; --radius-m: 10px; --radius-l: 16px;
   --content: 1080px;           /* 본문 최대 폭 — 넓은 화면에서 가운데 정렬 */
   --drawer: min(460px, 46vw);  /* 좁은 앱 창에서도 목록 자리를 남긴다 */
+  --sheet: min(55vw, 820px);   /* 협업 시트 칸 폭 (경계를 끌어 바꾸면 이 PC에 기억) */
   font-family: "SUIT Variable", "SUIT", "Pretendard", "Malgun Gothic", system-ui, sans-serif;
 }
 * { box-sizing: border-box; }
@@ -277,6 +278,53 @@ body.dragging .req.drop-target .where { visibility: hidden; }
 .sheet-btn { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 14px 0 11px; border: 1px solid #cfe5d6;
              border-radius: 999px; background: #f1f8f3; color: #1e5e38; font-size: 13px; font-weight: 700; text-decoration: none; white-space: nowrap; }
 .sheet-btn:hover { background: #e4f2e8; border-color: #b4d9c0; }
+button.sheet-btn { cursor: pointer; font-family: inherit; }
+body.sheet-open .sheet-toggle { background: #1e7a45; border-color: #1e7a45; color: #fff; }
+body.sheet-open .sheet-toggle rect { fill: #fff; } body.sheet-open .sheet-toggle path { stroke: #1e7a45; }
+.sheet-group { display: inline-flex; align-items: center; gap: 4px; }
+.sheet-tab { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; color: #1e5e38; text-decoration: none;
+             font-size: 13px; font-weight: 700; }
+.sheet-tab:hover { background: #e4f2e8; }
+
+/* 행의 [시트 N행]: 평소엔 마우스를 올린 행에만, 시트 칸이 열려 있으면 늘 보임 */
+.row-sheet { border: 1px solid #cfe5d6; background: #f1f8f3; color: #1e5e38; border-radius: 999px; padding: 1px 9px; font: inherit;
+             font-size: 11.5px; font-weight: 700; cursor: pointer; white-space: nowrap; opacity: 0; transition: opacity .15s; }
+.req:hover .row-sheet, .req:focus-within .row-sheet, body.sheet-open .row-sheet { opacity: 1; }
+.row-sheet:hover { background: #e4f2e8; border-color: #b4d9c0; }
+@media (hover: none) { .row-sheet { opacity: 1; } }
+
+/* ── 협업 시트 칸 (오른쪽) ── 업로드 서랍이 열리면 잠시 접힌다 */
+.sheetpane { position: fixed; z-index: 9; top: 0; right: 0; bottom: 0; width: var(--sheet); max-width: 100%;
+             background: var(--surface); border-left: 1px solid var(--line); box-shadow: -18px 0 40px rgba(43, 34, 48, .08);
+             display: flex; flex-direction: column; animation: slide-in .22s ease; }
+.sheetpane[hidden], body.drawer-open .sheetpane { display: none; }
+.sp-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px 10px 18px; border-bottom: 1px solid var(--line); }
+.sp-head b { font-size: 14px; font-weight: 800; margin-right: auto; white-space: nowrap; }
+.sp-hint { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.sp-head .btn { white-space: nowrap; }
+#spFrame { flex: 1; width: 100%; border: 0; background: #fff; }
+.sp-resize { position: absolute; left: -5px; top: 0; bottom: 0; width: 10px; cursor: col-resize; z-index: 1; }
+.sp-resize:hover, body.sp-dragging .sp-resize { background: linear-gradient(90deg, transparent 4px, var(--rose) 4px, var(--rose) 6px, transparent 6px); }
+body.sp-dragging { cursor: col-resize; user-select: none; }
+body.sp-dragging #spFrame { pointer-events: none; }
+body.sheet-open:not(.drawer-open) main { padding-right: calc(var(--sheet) + 28px); }
+body.sheet-open:not(.drawer-open) .top { padding-right: var(--sheet); }
+body.sheet-open:not(.drawer-open) .drop-guide { right: var(--sheet); }
+/* 시트 칸 때문에 상단 바가 좁아지면 덜 중요한 것부터 숨김 (디자이너명은 요약 줄에도 있음) */
+@media (max-width: 1500px) { body.sheet-open:not(.drawer-open) .who { display: none; } }
+@media (max-width: 1250px) { body.sheet-open:not(.drawer-open) .ver { display: none; } }
+/* 창이 좁으면 시트가 목록을 밀지 않고 위에 덮는다 (닫기로 돌아옴) */
+@media (max-width: 1000px) {
+  .sheetpane { width: 100vw; }
+  .sp-resize { display: none; }
+  body.sheet-open:not(.drawer-open) main { padding-right: 28px; }
+  body.sheet-open:not(.drawer-open) .top { padding-right: 0; }
+  body.sheet-open:not(.drawer-open) .drop-guide { right: 0; }
+}
+@media (max-width: 560px) {
+  .sp-hint { display: none; }
+  body.sheet-open:not(.drawer-open) main { padding-right: 16px; }
+}
 
 /* 완료 탭: 검색 + 안내 */
 .done-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: -4px 0 14px; }

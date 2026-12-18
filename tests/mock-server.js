@@ -37,7 +37,7 @@ function tasks(designer) {
   const data = CORE.buildTaskList(sheet, who);
   data.tasks.forEach(t => { t.resolved = CORE.resolvePath(t, drive.rootId, drive.listChildren); });
   return Object.assign(data, {
-    designer: who, designers: CORE.listDesigners(sheet), sheetUrl: '#', loadedAt: new Date().toTimeString().slice(0, 8),
+    designer: who, designers: CORE.listDesigners(sheet), sheetUrl: 'https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit', sheetGid: 0, loadedAt: new Date().toTimeString().slice(0, 8),
     versions: OLD_SERVER ? { code: '2026.11.20-1', core: null } : { code: CODE_VERSION, core: CORE.VERSION },
   });
 }
