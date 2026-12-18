@@ -10,7 +10,7 @@
  *  ③ 탐색기 우클릭 → 연결 프로그램 → 팝업 업로드 (File Handling) → 어느 요청에 올릴지 고르기
  */
 // 서버(Code.gs·Core.gs) 버전과 같아야 한다 — tests/version.test.js 가 검사
-var CLIENT_VERSION = '2026.12.18-4';
+var CLIENT_VERSION = '2026.12.18-5';
 var DRIVE_UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files';
 var PARALLEL = 3;
 var ALLOWED = /\.(jpe?g|png)$/i;
@@ -516,15 +516,15 @@ function rowEl(t) {
   // 올리는 중(또는 실패해 손봐야 하는) 요청: 상태·경로 대신 진행 상황, 다시 열거나 놓을 수 없음
   var where = job
     ? el('div', { cls: 'where' }, [el('span', { cls: 'status st-job' + (job.state === 'failed' ? ' st-fail' : ''), 'data-jobkey': t.key, text: jobRowText(job) })])
-    : el('div', { cls: 'where' }, [statusBadge(t.resolved), pathCell(t.resolved, 'div', true)]);
+    : el('div', { cls: 'where' }, [rowSheetBtn(t.row), statusBadge(t.resolved), pathCell(t.resolved, 'div', true)]);
   var li = el('li', { cls: 'req' + (job ? ' in-queue' : ''), 'data-key': t.key, tabindex: '0', style: '--shade:' + SHADE[t.country], title: job ? '올리는 중 — 아래 진행 상황에서 확인' : t.uploadDate + ' 업로드' }, [
-    el('div', null, [el('span', { cls: 'date', text: shortDate(t.uploadDate) }), el('span', { cls: 'country', text: t.country })]),
+    el('div', null, [el('span', { cls: 'date', text: shortDate(t.uploadDate) }), el('span', { cls: 'date-label', text: '업로드' })]),
     el('div', { style: 'min-width:0' }, [
       el('div', { cls: 'title' }, [
+        countryBadge(t.country),
         el('span', { cls: 'branch', text: t.branchFolder || t.branch }),
         el('span', { cls: 'purpose' + (t.purpose === '인쇄용' ? ' print' : ''), text: t.purpose }),
-        el('span', { cls: 'event ev-' + t.eventKey, text: t.eventLabel.replace(/^\d+월 /, '') }), // "팝업 1차", "첫방문"
-        rowSheetBtn(t.row)
+        el('span', { cls: 'event ev-' + t.eventKey, text: t.eventLabel.replace(/^\d+월 /, '') }) // "팝업 1차", "첫방문"
       ]),
       el('div', { cls: 'kw', text: t.keyword })
     ]),
@@ -625,18 +625,18 @@ function doneRowEl(x) {
     : el('span', { cls: 'path', text: '폴더 링크 없음' });
   var li = el('li', { cls: 'req drow' + (hasFolder ? '' : ' no-folder'), 'data-key': x.key, tabindex: hasFolder ? '0' : '-1',
     style: '--shade:' + SHADE[x.country], title: hasFolder ? '눌러서 수정본 올리기 (이미지를 끌어다 놓아도 됨)' : 'N열에 폴더 링크가 없어 수정본을 올릴 수 없습니다' }, [
-    el('div', null, [el('span', { cls: 'date', text: shortDate(x.uploadDate) }), el('span', { cls: 'country', text: x.country })]),
+    el('div', null, [el('span', { cls: 'date', text: shortDate(x.uploadDate) }), el('span', { cls: 'date-label', text: '업로드' })]),
     el('div', { style: 'min-width:0' }, [
       el('div', { cls: 'title' }, [
+        countryBadge(x.country),
         el('span', { cls: 'branch', text: x.branchFolder || x.branch }),
         el('span', { cls: 'purpose' + (x.purpose === '인쇄용' ? ' print' : ''), text: x.purpose }),
-        el('span', { cls: 'event ev-' + x.eventKey, text: x.eventLabel.replace(/^\d+월 /, '') }),
-        rowSheetBtn(x.row)
+        el('span', { cls: 'event ev-' + x.eventKey, text: x.eventLabel.replace(/^\d+월 /, '') })
       ]),
       el('div', { cls: 'kw', text: x.keyword })
     ]),
     el('div', { cls: 'where' }, [
-      el('span', { cls: 'mins', text: x.minutes != null ? x.minutes + '분' : '소요시간 없음' }), link])
+      rowSheetBtn(x.row), el('span', { cls: 'mins', text: x.minutes != null ? x.minutes + '분' : '소요시간 없음' }), link])
   ]);
   if (hasFolder) {
     li.addEventListener('click', function (e) { if (!e.target.closest('a, button')) openRevision(x); });
@@ -935,6 +935,9 @@ function renderPanel() {
   if (revise && panel.existingList) renderExisting(panel.existingList); // 교체될 원본 표시 갱신
   $('drop').classList.toggle('disabled', amb);
 }
+
+/** 국가 배지 — 같은 지점·용도가 국가만 다르게 여러 줄 있으므로 지점명 바로 앞에 색으로 */
+function countryBadge(c) { return el('span', { cls: 'cbadge', style: '--shade:' + (SHADE[c] || 'var(--muted)'), text: c }); }
 
 function taskLabel(t) {
   return t.country + ' ' + (t.branchFolder || t.branch) + ' ' + t.purpose + ' (' + t.eventLabel + ')';
