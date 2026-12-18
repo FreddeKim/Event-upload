@@ -10,7 +10,7 @@
  *  ③ 탐색기 우클릭 → 연결 프로그램 → 팝업 업로드 (File Handling) → 어느 요청에 올릴지 고르기
  */
 // 서버(Code.gs·Core.gs) 버전과 같아야 한다 — tests/version.test.js 가 검사
-var CLIENT_VERSION = '2026.12.18-2';
+var CLIENT_VERSION = '2026.12.18-3';
 var DRIVE_UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files';
 var PARALLEL = 3;
 var ALLOWED = /\.(jpe?g|png)$/i;
@@ -239,9 +239,29 @@ function renderVersion(v) {
   var code = v && v.code, core = v && v.core;
   if (code === CLIENT_VERSION && core === CLIENT_VERSION) return;
   var show = function (x) { return x || '이전 버전'; };
+  // 서버가 앱보다 새 버전이면 = 서버 배포는 끝났고 이 창이 예전 화면 파일을 쓰는 중 → 화면만 새로 받으면 됨
+  if (code === core && verNum(code) > verNum(CLIENT_VERSION)) {
+    var btn = el('button', { cls: 'btn primary', type: 'button', text: '새 화면 적용' });
+    btn.addEventListener('click', function () { btn.disabled = true; btn.textContent = '받는 중…'; applyNewShell(); });
+    box.appendChild(el('div', { cls: 'notice-bar warn' }, [
+      el('span', { text: '새 버전(' + code + ')이 배포됐습니다. 이 창은 아직 이전 화면(' + CLIENT_VERSION + ')입니다.' }), btn]));
+    return;
+  }
   box.appendChild(el('div', { cls: 'notice-bar warn', text:
     '앱과 서버 파일의 버전이 다릅니다. 앱 ' + CLIENT_VERSION + ', Code.gs ' + show(code) + ', Core.gs ' + show(core) +
     '. 서버 파일을 모두 최신으로 붙여넣고 새 버전으로 배포해 주세요.' }));
+}
+// '2026.12.18-2' → 비교 가능한 숫자 (연월일 + 같은 날 순번)
+function verNum(v) {
+  var m = /^(\d{4})\.(\d{2})\.(\d{2})-(\d+)$/.exec(v || '');
+  return m ? Number(m[1] + m[2] + m[3]) * 1000 + Number(m[4]) : 0;
+}
+// 브라우저 캐시(GitHub Pages는 10분 보관)를 건너뛰고 화면 파일을 새로 받은 뒤 다시 열기
+function applyNewShell() {
+  var files = ['./', 'index.html', 'app.css', 'app.js', 'bulk.js', 'bridge-client.js', 'sw.js'];
+  var reg = 'serviceWorker' in navigator ? navigator.serviceWorker.getRegistration().then(function (r) { return r && r.update(); }) : Promise.resolve();
+  Promise.all(files.map(function (f) { return fetch(f, { cache: 'reload' }).catch(function () {}); }).concat([reg.catch(function () {})]))
+    .then(function () { location.reload(); });
 }
 
 // ───────────────────────── 필터 (국가 · 용도 · 이벤트 · 지점) ─────────────────────────
