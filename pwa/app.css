@@ -131,6 +131,9 @@ body.drawer-open .top { padding-right: var(--drawer); }
 .req.active { background: var(--rose-soft); }
 .req .date { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 13px; }
 .req .date-label { display: block; color: var(--muted); font-size: 11.5px; }
+.req .date-label.today { color: var(--rose); font-weight: 800; }
+.req .date-label.soon { color: var(--amber); font-weight: 700; }
+.req .date-label.over { color: var(--err); font-weight: 700; }
 .cbadge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 800; white-space: nowrap;
           background: color-mix(in srgb, var(--shade) 16%, #fff); color: color-mix(in srgb, var(--shade) 50%, var(--ink)); } /* 글자 대비 5.3:1 이상 */
 .req .title { font-weight: 700; font-size: 15px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

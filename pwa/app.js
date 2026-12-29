@@ -10,7 +10,7 @@
  *  ③ 탐색기 우클릭 → 연결 프로그램 → 팝업 업로드 (File Handling) → 어느 요청에 올릴지 고르기
  */
 // 서버(Code.gs·Core.gs) 버전과 같아야 한다 — tests/version.test.js 가 검사
-var CLIENT_VERSION = '2026.12.18-5';
+var CLIENT_VERSION = '2026.12.29-1';
 var DRIVE_UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files';
 var PARALLEL = 3;
 var ALLOWED = /\.(jpe?g|png)$/i;
@@ -40,6 +40,19 @@ function fmtSize(b) {
   if (b < 1024 * 1024) return Math.max(1, Math.round(b / 1024)) + ' KB';
   return (b / 1024 / 1024).toFixed(1) + ' MB';
 }
+/** 업로드일까지 남은 날: 지남(빨강) · 오늘(로즈) · 내일(주황) · D-N(일주일 안) · 그 밖은 '업로드' */
+function dueLabel(s) {
+  var m = /(\d{4})\D+(\d{1,2})\D+(\d{1,2})/.exec(s || ''), text = '업로드', cls = '';
+  if (m) {
+    var now = new Date(), today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    var diff = Math.round((new Date(+m[1], +m[2] - 1, +m[3]) - today) / 86400000);
+    if (diff < 0) { text = -diff + '일 지남'; cls = ' over'; }
+    else if (diff === 0) { text = '오늘'; cls = ' today'; }
+    else if (diff === 1) { text = '내일'; cls = ' soon'; }
+    else if (diff < 7) text = 'D-' + diff;
+  }
+  return el('span', { cls: 'date-label' + cls, text: text });
+}
 function shortDate(s) { var m = /(\d{4})\D+(\d{1,2})\D+(\d{1,2})/.exec(s || ''); return m ? m[2].padStart(2, '0') + '.' + m[3].padStart(2, '0') : s; }
 function store(k, v) { try { if (v === undefined) return localStorage.getItem(k) || ''; localStorage.setItem(k, v); } catch (e) { return ''; } }
 
@@ -49,7 +62,40 @@ var bridge = null;
 function call(fn) {
   var args = Array.prototype.slice.call(arguments, 1);
   if (!bridge) return Promise.reject(new Error('서버에 연결되어 있지 않습니다 — 연결 설정을 확인해 주세요.'));
-  return bridge.call.apply(bridge, [fn].concat(args));
+  var t0 = Date.now();
+  return bridge.call.apply(bridge, [fn].concat(args)).then(function (r) { recordSpeed(fn, Date.now() - t0); return r; });
+}
+
+// ── 속도 기록: 요청 종류별 최근 30번 (보통값 / 가장 느린 값). 버전 표시에 마우스를 올리면 보임 ──
+var SPEED_NAMES = { apiGetTasks: '업무 목록', apiPrepareUpload: '올릴 준비', apiPrepareRevision: '수정본 준비', upload: '파일 전송',
+  apiComplete: '시트 완료 기록', apiGetCompleted: '완료 내역', apiListFiles: '폴더 파일 확인', apiWhoAmI: '계정 확인' };
+var speedLog = {}, lastServerTiming = null;
+function recordSpeed(kind, ms, bytes) {
+  var L = speedLog[kind] = speedLog[kind] || [];
+  L.push({ ms: ms, bytes: bytes || 0 });
+  if (L.length > 30) L.shift();
+  renderSpeed();
+}
+function renderSpeed() {
+  var sec = function (ms) { return (ms / 1000).toFixed(1) + '초'; };
+  var lines = ['속도 (보통 / 가장 느림 · 횟수)'];
+  Object.keys(SPEED_NAMES).forEach(function (k) {
+    var L = speedLog[k];
+    if (!L || !L.length) return;
+    var ms = L.map(function (x) { return x.ms; }).sort(function (a, b) { return a - b; });
+    var line = SPEED_NAMES[k] + ' ' + sec(ms[ms.length >> 1]) + ' / ' + sec(ms[ms.length - 1]) + ' · ' + L.length + (k === 'upload' ? '장' : '회');
+    if (k === 'upload') {
+      var bytes = L.reduce(function (a, x) { return a + x.bytes; }, 0), total = L.reduce(function (a, x) { return a + x.ms; }, 0);
+      if (total > 500) line += ' (평균 ' + (bytes / 1048576 / (total / 1000)).toFixed(1) + 'MB/초)';
+    }
+    if (k === 'apiGetTasks' && lastServerTiming) {
+      var tm = lastServerTiming;
+      line += '\n   └ 마지막 서버 ' + sec(tm.totalMs) + ': 시트 ' + sec(tm.sheetMs) + ' · ' + tm.rows + '행, 드라이브 폴더 조회 ' +
+        tm.listCalls + '회 ' + sec(tm.driveMs) + ', 캐시 ' + tm.listCacheHits + '회' + (tm.driveApi ? '' : ', 느린 방식');
+    }
+    lines.push(line);
+  });
+  $('ver').title = lines.join('\n');
 }
 
 function connect() {
@@ -176,7 +222,36 @@ function setState(msg, isError) {
   list.appendChild(el('div', { cls: 'state' + (isError ? ' error' : ''), text: msg }));
 }
 
-var loadSeq = 0;
+var loadSeq = 0, lastLoadAt = 0;
+
+// ── 입력 중이면 다시 그리기 미루기: 새 목록이 와도 소요시간·검색 입력이나 폴더째 올리기 표를 날리지 않는다 ──
+var pendingRender = false;
+function busyTyping() {
+  var a = document.activeElement;
+  // 글자 입력 칸만 (디자이너 선택 같은 드롭다운은 고른 뒤에도 포커스가 남아 있어 제외)
+  if (a && (a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && /^(text|search|number)$/.test(a.type))) && ($('lead').contains(a) || $('list').contains(a))) return true;
+  return !$('bulk').hidden; // 폴더째 올리기 확인 표가 열려 있음
+}
+function renderWhenFree() {
+  if (busyTyping()) { pendingRender = true; return; }
+  pendingRender = false;
+  render(current);
+}
+function flushRender() { if (pendingRender && current) setTimeout(function () { if (pendingRender) renderWhenFree(); }, 0); }
+document.addEventListener('focusout', flushRender);
+
+// ── 창으로 돌아오면 목록 새로고침: 마지막으로 불러온 지 3분이 넘었을 때만 조용히 (시트에서 바뀐 내용 반영) ──
+var AUTO_REFRESH_MS = 3 * 60 * 1000;
+function refreshOnReturn() {
+  if (document.hidden || !bridge || !current || current.stale || $('refresh').disabled) return;
+  if (Date.now() - lastLoadAt < AUTO_REFRESH_MS) return;
+  load();
+  doneStale = true;              // 완료 탭은 다음에 열 때 새로 불러옴
+  if (view === 'done' && !busyTyping()) loadDone();
+}
+window.addEventListener('focus', refreshOnReturn);
+document.addEventListener('visibilitychange', refreshOnReturn);
+
 function load() {
   $('refresh').disabled = true;
   if (!current) setState('협업 시트와 드라이브 폴더를 확인하는 중…');
@@ -185,11 +260,11 @@ function load() {
   return call('apiGetTasks', chosenDesigner)
     .then(function (r) {
       if (seq !== loadSeq) return;                      // 더 나중에 부른 요청이 있으면 그 결과를 씀
-      $('refresh').disabled = false; current = r;
+      $('refresh').disabled = false; current = r; lastLoadAt = Date.now();
       showTiming(r.timing, Date.now() - t0);
       saveSnapshot(r);
       // 완료 처리가 끝난 요청은 시트에서 빠졌으니 대기열 기록도 행과 연결을 끊음 (목록에서 자연히 사라짐)
-      render(r);
+      renderWhenFree();
     })
     .catch(function (e) {
       if (seq !== loadSeq) return;
@@ -224,12 +299,9 @@ function ensureFresh() {
 
 /** 속도 측정값: 버전 표시에 마우스를 올리면 보임 (콘솔에도 기록) */
 function showTiming(tm, roundTripMs) {
-  var sec = function (ms) { return (ms / 1000).toFixed(1) + '초'; };
-  var text = '업무 목록 ' + sec(roundTripMs);
-  if (tm) text += ' (서버 ' + sec(tm.totalMs) + ': 시트 ' + sec(tm.sheetMs) + ' · ' + tm.rows + '행, 드라이브 폴더 조회 ' +
-    tm.listCalls + '회 ' + sec(tm.driveMs) + ', 캐시 ' + tm.listCacheHits + '회' + (tm.driveApi ? '' : ', 느린 방식') + ')';
-  $('ver').title = text;
-  if (window.console) console.info('[속도] ' + text);
+  lastServerTiming = tm || null;
+  renderSpeed();
+  if (window.console) console.info('[속도] 업무 목록 ' + (roundTripMs / 1000).toFixed(1) + '초', tm || '');
 }
 
 function renderVersion(v) {
@@ -518,7 +590,7 @@ function rowEl(t) {
     ? el('div', { cls: 'where' }, [el('span', { cls: 'status st-job' + (job.state === 'failed' ? ' st-fail' : ''), 'data-jobkey': t.key, text: jobRowText(job) })])
     : el('div', { cls: 'where' }, [rowSheetBtn(t.row), statusBadge(t.resolved), pathCell(t.resolved, 'div', true)]);
   var li = el('li', { cls: 'req' + (job ? ' in-queue' : ''), 'data-key': t.key, tabindex: '0', style: '--shade:' + SHADE[t.country], title: job ? '올리는 중 — 아래 진행 상황에서 확인' : t.uploadDate + ' 업로드' }, [
-    el('div', null, [el('span', { cls: 'date', text: shortDate(t.uploadDate) }), el('span', { cls: 'date-label', text: '업로드' })]),
+    el('div', null, [el('span', { cls: 'date', text: shortDate(t.uploadDate) }), dueLabel(t.uploadDate)]),
     el('div', { style: 'min-width:0' }, [
       el('div', { cls: 'title' }, [
         countryBadge(t.country),
@@ -1039,8 +1111,10 @@ function runJob(job) {
     return Promise.all(sending.map(function (it) {
       return takeSlot().then(function () {
         it.state = 'uploading'; scheduleQueue();
+        var sentAt = Date.now();
         return uploadOne(it, prep.targetId, prep.token)
           .then(function (res) {
+            recordSpeed('upload', Date.now() - sentAt, it.file.size);
             it.state = 'done'; it.progress = 1;
             if (it.action === 'create' && res && res.id) { it.fileId = res.id; remember(prep.targetId, it.file.name, res.id); }
           })
@@ -1290,6 +1364,7 @@ function closeBulk() {
   bulk = null;
   $('bulk').hidden = true;
   document.body.classList.remove('bulk-open');
+  flushRender(); // 표가 열려 있는 동안 미뤄 둔 새 목록 그리기
 }
 
 function bulkBlocker(g) {
