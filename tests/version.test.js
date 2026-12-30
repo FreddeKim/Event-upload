@@ -16,8 +16,8 @@ test('Core.gs · Code.gs · Index.html 버전 문자열이 모두 같다', () =>
   assert.equal(client, core);
 });
 
-test('PWA 화면(pwa/app.js) 버전도 서버와 같다', () => {
+test('PWA 화면(pwa/js/config.js) 버전도 서버와 같다', () => {
   const core = pick(read('Core.gs'), /var VERSION = '([^']+)'/);
-  const pwa = pick(read('pwa/app.js'), /var CLIENT_VERSION = '([^']+)'/);
+  const pwa = pick(read('pwa/js/config.js'), /var CLIENT_VERSION = '([^']+)'/);
   assert.equal(pwa, core);
 });

@@ -97,7 +97,7 @@ function pwaFile(p) {
   const file = path.join(root, 'pwa', path.normalize(p.replace(/^\/pwa\/?/, '') || 'index.html'));
   if (!file.startsWith(path.join(root, 'pwa')) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return null;
   let body = fs.readFileSync(file);
-  if (file.endsWith('app.js')) body = body.toString().replace("'https://www.googleapis.com/upload/drive/v3/files'", "'/upload/drive/v3/files'");
+  if (file.endsWith('config.js')) body = body.toString().replace("'https://www.googleapis.com/upload/drive/v3/files'", "'/upload/drive/v3/files'");
   return { body, type: PWA_TYPES[path.extname(file)] || 'application/octet-stream' };
 }
 

@@ -91,7 +91,22 @@ tests/
   rehearsal.pw.js  1주치 30건 연속 처리 리허설 (Playwright)
   bridge-fake-server.js  가짜 Apps Script (두 겹 iframe) — 연결 다리 로컬 검증
 pwa/
-  index.html · app.js · app.css   PWA 본 화면 (서랍형 업로드, 행에 놓기, 우클릭 보내기)
+  index.html · app.css   PWA 본 화면 (서랍형 업로드, 행에 놓기, 우클릭 보내기)
+  js/              화면 코드 — 기능별 파일, index.html 의 <script> 순서대로 읽힘
+    config.js        버전·주소·국가 색 (버전은 서버와 같아야 함)
+    common.js        공통 도구 ($, el, store, 날짜·크기 표시, toast, 국가 배지)
+    api.js           서버 호출 call() + 속도 기록 + 연결 시작
+    account.js       로그인 상태·계정 메뉴·서버 주소 설정
+    tasks.js         업무 목록 불러오기·지난 목록·돌아오면 새로고침·버전 확인
+    filters.js       필터 칩
+    list.js          할 일 목록 화면 (요약 줄·행·D-day·탭 전환)
+    sheet-pane.js    협업 시트 칸
+    done.js          완료 탭
+    drawer.js        업로드 서랍 + 어느 요청에 올릴지 고르기
+    queue.js         업로드 대기열 (준비 → 전송 → 완료 처리)
+    bulk-ui.js       폴더째 올리기 확인 표
+    dragdrop.js      끌어다 놓기·안내·우클릭 보내기
+    main.js          이벤트 연결·시작 (맨 마지막)
   probe.html       연결 시험 화면
   bridge-client.js 연결 다리 클라이언트 (bridge.call('apiXxx'))
   bulk.js          폴더째 올리기 — 로컬 폴더 경로 → 요청 짝짓기 (순수 로직, tests/bulk.test.js)

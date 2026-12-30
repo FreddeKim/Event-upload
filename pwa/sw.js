@@ -1,6 +1,6 @@
 // 최소 서비스워커 — 설치 가능 조건 충족 + 화면 파일 캐시 (데이터는 항상 네트워크)
-var CACHE = 'popup-upload-v11';
-var SHELL = ['./', 'index.html', 'app.css', 'app.js', 'bulk.js', 'bridge-client.js', 'probe.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+var CACHE = 'popup-upload-v12';
+var SHELL = ['./', 'index.html', 'app.css', 'js/config.js', 'js/common.js', 'js/api.js', 'js/account.js', 'js/tasks.js', 'js/filters.js', 'js/list.js', 'js/sheet-pane.js', 'js/done.js', 'js/drawer.js', 'js/queue.js', 'js/bulk-ui.js', 'js/dragdrop.js', 'js/main.js', 'bulk.js', 'bridge-client.js', 'probe.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(SHELL); }).then(function () { return self.skipWaiting(); }));

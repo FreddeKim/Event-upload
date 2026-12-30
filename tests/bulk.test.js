@@ -126,7 +126,8 @@ test('폴더(인쇄용)와 파일 이름(SNS)이 다르면 자동 선택하지 �
 
 test('화면 스크립트 문법 검사 (배포 전에 깨진 파일을 잡기)', () => {
   const fs = require('node:fs'), path = require('node:path');
-  for (const f of ['app.js', 'bulk.js', 'bridge-client.js', 'sw.js']) {
+  const files = ['bulk.js', 'bridge-client.js', 'sw.js'].concat(fs.readdirSync(path.join(__dirname, '..', 'pwa', 'js')).map(f => 'js/' + f));
+  for (const f of files) {
     const src = fs.readFileSync(path.join(__dirname, '..', 'pwa', f), 'utf8');
     assert.doesNotThrow(() => new Function(src), f);
   }
