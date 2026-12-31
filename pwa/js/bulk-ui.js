@@ -32,10 +32,10 @@ function readEntries(entries) {
   return Promise.all(entries.map(function (en) { return walk(en, ''); })).then(function () { return out; });
 }
 
-/** 목록 속 ZIP 을 풀어 폴더처럼 펼친 뒤 then(list). 막힌 상태(지난 목록·읽기 전용)면 풀기 전에 멈춘다 */
+/** 목록 속 ZIP 을 풀어 폴더처럼 펼친 뒤 then(list). 지난 목록이면 풀기 전에 멈춘다 */
 function withUnzipped(list, then) {
   if (!list.some(function (x) { return UNZIP.isZip(x.file.name); })) { then(list); return; }
-  if (!ensureFresh() || !ensureWritable()) return;
+  if (!ensureFresh()) return;
   toast('ZIP을 푸는 중입니다…');
   UNZIP.expand(list).then(function (all) { $('toast').hidden = true; then(all); },
     function (e) { toast('ZIP을 풀지 못했습니다: ' + e.message); });
@@ -54,7 +54,7 @@ function bulkTasks() {
  */
 function openBulk(entries, row) {
   if (!S.current) { toast('요청 목록을 불러온 뒤에 다시 놓아 주세요.'); return true; }
-  if (!ensureFresh() || !ensureWritable()) return true;
+  if (!ensureFresh()) return true; // 읽기 전용이어도 짝짓기 결과는 보여 준다 (맡기기는 updateBulkFoot·submitBulk 가 막음)
   var r, title = '폴더째 올리기';
   if (row) {
     var bk = BULK.branchKey(row.branchFolder || row.branch);
@@ -171,12 +171,13 @@ function updateBulkFoot() {
   if (!S.bulk) return;
   var s = bulkReady();
   var files = s.on.reduce(function (n, g) { return n + g.files.length; }, 0);
-  $('bulkInfo').textContent = !s.on.length ? '올릴 폴더를 체크해 주세요'
+  var ro = !!(S.current && S.current.readOnly);
+  $('bulkInfo').textContent = ro ? '읽기 전용 — 짝짓기 결과만 확인할 수 있습니다' : !s.on.length ? '올릴 폴더를 체크해 주세요'
     : s.blocked.length ? '확인이 필요한 줄 ' + s.blocked.length + '개 (빨간 줄)'
     : s.noMin.length ? '소요시간을 넣어 주세요 (' + s.noMin.length + '건 남음)'
     : '다 올라가면 건별로 시트에 자동 완료 처리됩니다';
   var go = $('bulkGo');
-  go.disabled = !s.on.length || !!s.blocked.length || !!s.noMin.length;
+  go.disabled = ro || !s.on.length || !!s.blocked.length || !!s.noMin.length;
   go.textContent = s.on.length ? s.on.length + '건 · ' + files + '장 맡기기' : '맡기기';
   Array.prototype.forEach.call(document.querySelectorAll('#bulkList .b-row'), function (li) {
     var g = S.bulk.groups[+li.getAttribute('data-idx')];
@@ -185,7 +186,7 @@ function updateBulkFoot() {
 }
 
 function submitBulk() {
-  if (!S.bulk || $('bulkGo').disabled) return;
+  if (!S.bulk || $('bulkGo').disabled || !ensureWritable()) return;
   var s = bulkReady();
   s.on.forEach(function (g) {
     var t = taskByKey(g.key);

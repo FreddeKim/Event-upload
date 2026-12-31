@@ -3,7 +3,7 @@
  * 시트/드라이브 접근은 여기서만 하고, 해석 로직은 Core.gs 에 맡긴다.
  */
 // 배포 버전 — Core.gs 의 VERSION, Index.html 의 CLIENT_VERSION 과 항상 같게
-var CODE_VERSION = '2026.12.31-3';
+var CODE_VERSION = '2026.12.31-4';
 
 function doGet(e) {
   // PWA 연결 다리: 웹앱URL?bridge=1 — PWA 화면 안에 숨은 iframe 으로 뜬다
@@ -44,19 +44,29 @@ function assertWritable_(cfg) {
  * Sheets API(고급 서비스)로 읽는다. SpreadsheetApp 은 수식이 많은 회사 시트에서 5.8초~12분까지 걸렸다.
  * 고급 서비스가 꺼져 있을 때만 예전 방식.
  */
-function readSheet_(cfg) {
+function readSheet_(cfg) { return readTabs_(cfg, [cfg.SHEET_TAB])[0]; }
+
+/** 여러 탭을 한 번에. 첫 탭이 없으면 오류, 나머지는 없으면 null */
+function readTabs_(cfg, names) {
   if (typeof Sheets === 'undefined') {
-    var sheet = SpreadsheetApp.openById(cfg.SHEET_ID).getSheetByName(cfg.SHEET_TAB);
-    if (!sheet) throw new Error('시트 탭을 찾을 수 없습니다: ' + cfg.SHEET_TAB);
-    return { gid: sheet.getSheetId(), values: sheet.getDataRange().getDisplayValues() };
+    var book = SpreadsheetApp.openById(cfg.SHEET_ID);
+    return names.map(function (name, i) {
+      var sheet = book.getSheetByName(name);
+      if (!sheet && !i) throw new Error('시트 탭을 찾을 수 없습니다: ' + name);
+      return sheet && { gid: sheet.getSheetId(), values: sheet.getDataRange().getDisplayValues() };
+    });
   }
   var meta = Sheets.Spreadsheets.get(cfg.SHEET_ID, { fields: 'sheets.properties(sheetId,title,gridProperties.columnCount)' });
-  var tab = (meta.sheets || []).filter(function (s) { return s.properties.title === cfg.SHEET_TAB; })[0];
-  if (!tab) throw new Error('시트 탭을 찾을 수 없습니다: ' + cfg.SHEET_TAB);
-  var width = Math.min(tab.properties.gridProperties.columnCount, 26);
-  var range = "'" + cfg.SHEET_TAB.replace(/'/g, "''") + "'!A:" + String.fromCharCode(64 + width);
-  var res = Sheets.Spreadsheets.Values.get(cfg.SHEET_ID, range, { valueRenderOption: 'FORMATTED_VALUE', majorDimension: 'ROWS' });
-  return { gid: tab.properties.sheetId || 0, values: CORE.padRows(res.values, width) };
+  var tabs = names.map(function (name, i) {
+    var p = ((meta.sheets || []).filter(function (s) { return s.properties.title === name; })[0] || {}).properties;
+    if (!p && !i) throw new Error('시트 탭을 찾을 수 없습니다: ' + name);
+    var width = p && Math.min(p.gridProperties.columnCount, 26);
+    return p ? { gid: p.sheetId || 0, width: width, range: "'" + name.replace(/'/g, "''") + "'!A:" + String.fromCharCode(64 + width) } : null;
+  });
+  var found = tabs.filter(Boolean);
+  var res = Sheets.Spreadsheets.Values.batchGet(cfg.SHEET_ID, { ranges: found.map(function (t) { return t.range; }),
+    valueRenderOption: 'FORMATTED_VALUE', majorDimension: 'ROWS' });
+  return tabs.map(function (t) { return t && { gid: t.gid, values: CORE.padRows(res.valueRanges[found.indexOf(t)].values, t.width) }; });
 }
 
 /**
@@ -74,9 +84,11 @@ function designerFor_(cfg, values, requested) {
 function apiGetTasks(designer) {
   var t0 = Date.now();
   var cfg = getConfig();
-  var read = readSheet_(cfg), values = read.values;
+  var reads = readTabs_(cfg, cfg.DOMESTIC_TAB ? [cfg.SHEET_TAB, cfg.DOMESTIC_TAB] : [cfg.SHEET_TAB]);
+  var read = reads[0], values = read.values, domestic = reads[1] || null;
   var t1 = Date.now();
-  var who = designerFor_(cfg, values, designer);
+  // 보기만 하는 목록이라 국내 탭에만 있는 이름도 받는다 (올리기·기록은 designerFor_ 가 글로벌 탭 기준으로 다시 확인)
+  var who = designer || designerFor_(cfg, values, '');
   var result = CORE.buildTaskList(values, who);
 
   // 2단계: 각 요청의 경로를 실제 드라이브와 대조 (같은 폴더는 한 번만 조회, 목록 화면은 5분 캐시)
@@ -84,6 +96,7 @@ function apiGetTasks(designer) {
   result.tasks.forEach(function (t) {
     t.resolved = CORE.resolvePath(t, cfg.ROOT_FOLDER_ID, listChildren);
   });
+  addOthers_(result, cfg, values, domestic, who, listChildren);
   // 속도 측정 (화면의 버전 표시에 마우스를 올리면 보임)
   result.timing = { sheetMs: t1 - t0, rows: values.length, driveMs: listChildren.stats.ms, listCalls: listChildren.stats.calls,
     listCacheHits: listChildren.stats.cacheHits, totalMs: Date.now() - t0, driveApi: typeof Drive !== 'undefined', sheetsApi: typeof Sheets !== 'undefined' };
@@ -91,10 +104,47 @@ function apiGetTasks(designer) {
   result.designer = who;
   result.readOnly = CORE.isReadOnly(cfg, CONFIG_DEFAULTS); // 화면에서도 올리기를 막고 안내
   result.designers = CORE.listDesigners(values); // 디자이너 선택 목록
+  if (domestic && !result.othersError) CORE.listDesigners(domestic.values).forEach(function (n) { if (result.designers.indexOf(n) < 0) result.designers.push(n); });
   result.sheetUrl = 'https://docs.google.com/spreadsheets/d/' + cfg.SHEET_ID + '/edit';
   result.sheetGid = read.gid; // 앱 안 시트 칸을 '글로벌입력' 탭으로 바로 열기
   result.loadedAt = Utilities.formatDate(new Date(), 'Asia/Seoul', 'HH:mm:ss');
   return result;
+}
+
+/** 그 밖의 업무(국내 전체 + 해외 홈페이지·썸네일 등)를 보기 전용으로 붙인다. 여기서 문제가 생겨도 올리기 목록은 그대로 보여 준다 */
+var OTHERS_DAYS = 90;
+function addOthers_(result, cfg, values, domestic, who, listChildren) {
+  var since = Utilities.formatDate(new Date(Date.now() - OTHERS_DAYS * 86400000), 'Asia/Seoul', 'yyyy-MM-dd');
+  var abroad = CORE.buildOtherList(values, who, false, since);
+  result.others = abroad.items;
+  result.othersOld = abroad.old;
+  if (!cfg.DOMESTIC_TAB) return;
+  try {
+    if (!domestic) throw new Error('시트 탭을 찾을 수 없습니다: ' + cfg.DOMESTIC_TAB);
+    var home = CORE.buildOtherList(domestic.values, who, true, since);
+    result.domesticGid = domestic.gid;
+    if (cfg.DOMESTIC_ROOT_ID) home.items.forEach(function (t) {
+      t.resolved = CORE.resolveDomestic(t, cfg.DOMESTIC_ROOT_ID, listChildren, t.purpose === '카페' ? cafeStyle_(domestic.values, t.account) : '');
+    });
+    result.others = result.others.concat(home.items);
+    result.othersOld += home.old;
+  } catch (e) { result.othersError = e.message; }
+}
+
+/** 이 계정의 카페 업무를 지난번에 어디 두었나: 'date'(블로그/12/24) · 'branch:폴더이름'(카페게시판/광교) · ''(모름). 6시간 기억 */
+function cafeStyle_(values, account) {
+  var cache = CacheService.getUserCache(), key = 'cafe:' + String(account).trim().toLowerCase(), hit = cache.get(key);
+  if (hit !== null) return hit;
+  var style = '', id = CORE.lastCafeFolder(values, account);
+  if (id) {
+    try {
+      var opt = { fields: 'name,parents', supportsAllDrives: true };
+      var name = Drive.Files.get(Drive.Files.get(id, opt).parents[0], opt).name;
+      style = /^\d+\/\d+$/.test(name.trim()) ? 'date' : 'branch:' + name.trim();
+    } catch (e) { return ''; } // 지워졌거나 볼 수 없는 폴더 — 경로를 짐작하지 않음
+  }
+  cache.put(key, style, 21600);
+  return style;
 }
 
 /** 클라이언트(완료 탭): 최근 days 일 안에 업로드일이 있는 내 완료 요청 */
@@ -103,7 +153,7 @@ function apiGetCompleted(days, designer) {
   days = Math.min(Math.max(parseInt(days, 10) || 30, 1), 3650);
   var values = readSheet_(cfg).values;
   var since = Utilities.formatDate(new Date(Date.now() - days * 86400000), 'Asia/Seoul', 'yyyy-MM-dd');
-  var r = CORE.buildCompletedList(values, designerFor_(cfg, values, designer), since);
+  var r = CORE.buildCompletedList(values, designer || designerFor_(cfg, values, ''), since);
   r.days = days;
   return r;
 }

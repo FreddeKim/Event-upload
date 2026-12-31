@@ -21,7 +21,7 @@ function load(globals) {
 const api = (rows, cols, calls = []) => ({ Spreadsheets: {
   get: () => ({ sheets: [{ properties: { sheetId: 7, title: '다른 탭', gridProperties: { columnCount: 3 } } },
     { properties: { sheetId: 42, title: cfg.SHEET_TAB, gridProperties: { columnCount: cols } } }] }),
-  Values: { get: (id, range, opt) => { calls.push([range, opt.valueRenderOption]); return rows ? { values: rows } : {}; } } } });
+  Values: { batchGet: (id, o) => { calls.push([...o.ranges.map(String), o.valueRenderOption]); return { valueRanges: o.ranges.map(() => (rows ? { values: rows } : {})) }; } } } });
 
 test('API 응답으로 만든 업무 목록이 예전 방식과 같다', () => {
   const full = sheetValues(), calls = [];
@@ -39,6 +39,13 @@ test('열이 많으면 Z열까지만, 빈 시트·없는 탭도 처리', () => {
   assert.equal(ctx.readSheet_(cfg).values.length, 0);
   assert.match(calls[0][0], /!A:Z$/);
   assert.throws(() => ctx.readSheet_({ SHEET_ID: 'S', SHEET_TAB: '없음' }), /시트 탭을 찾을 수 없습니다/);
+});
+
+test('여러 탭을 한 번에 읽고, 둘째 탭이 없으면 null', () => {
+  const calls = [];
+  const r = load({ Sheets: api([['a']], 5, calls) }).readTabs_(cfg, [cfg.SHEET_TAB, '없음', '다른 탭']);
+  assert.equal(calls.length, 1);
+  assert.deepEqual([r[0].gid, r[1], r[2].gid, r[0].values[0].length, r[2].values[0].length], [42, null, 7, 5, 3].map(x => x));
 });
 
 test('고급 서비스가 꺼져 있으면 예전 방식으로 읽는다', () => {

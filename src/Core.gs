@@ -10,7 +10,7 @@
  */
 var CORE = (function () {
   // 배포 버전 — Code.gs 의 CODE_VERSION, Index.html 의 CLIENT_VERSION 과 항상 같게 (tests/version.test.js 가 검사)
-  var VERSION = '2026.12.31-3';
+  var VERSION = '2026.12.31-4';
 
   var COUNTRY_BY_ACCOUNT = {
     drevers_jp: '일본',
@@ -32,6 +32,7 @@ var CORE = (function () {
     note: { label: '요청사항' },
     team: { label: '팀' },
     owner: { label: '담당' },
+    plan: { label: '상세기획안' },
     designFile: { label: '디자인파일' },
     designer: { label: '디자이너' },
     done: { label: '작업완료' },
@@ -170,7 +171,8 @@ var CORE = (function () {
       designer: get('designer'),
       done: get('done'),
       designFile: get('designFile'),
-      minutes: get('minutes')
+      minutes: get('minutes'),
+      planUrl: (get('plan').match(/https?:\/\/\S+/) || [''])[0]
     };
     t.key = [t.requestDate, t.uploadDate, t.account, t.branch, t.keyword].join('|');
 
@@ -218,8 +220,8 @@ var CORE = (function () {
       if (norm(t.designer) !== me) { excluded.otherDesigner++; continue; }
       if (t.done) { excluded.done++; continue; }
       if (t.channel.indexOf('홈페이지') !== -1) { excluded.homepage++; continue; }
-      // 규칙표(EVENT_TYPES)에 없는 요청(월이벤트 등 아직 미지원)은 대상이 아님
-      if (!t.eventKey) { excluded.notPopup++; continue; }
+      // 규칙표(EVENT_TYPES)에 없는 요청과 썸네일(회차 폴더 바로 아래 따로 모음)은 올리기 대상이 아님 → buildOtherList 에서 보여 줌
+      if (!t.eventKey || t.channel.indexOf('썸네일') !== -1) { excluded.notPopup++; continue; }
 
       (t.issues.length ? problems : tasks).push(t);
     }
@@ -228,6 +230,106 @@ var CORE = (function () {
       return a.uploadDate < b.uploadDate ? -1 : a.uploadDate > b.uploadDate ? 1 : a.row - b.row;
     });
     return { tasks: tasks, problems: problems, excluded: excluded, headerRow: header.rowIndex + 1 };
+  }
+
+  // ───────────────────────── 그 밖의 업무 (보기 전용) ─────────────────────────
+
+  var DOMESTIC_KINDS = [[/블로그/, '블로그'], [/카페/, '카페'], [/인스타/, '인스타'], [/플친|카카오/, '카카오']];
+
+  function brandOf(branch) {
+    if (/닥터에버스|dr\.?\s*evers/i.test(branch)) return '닥터에버스';
+    return String(branch || '').replace(/^\s*\d+\s*\.\s*/, '').trim() || '기타';
+  }
+
+  /**
+   * 올리기 대상(buildTaskList)이 아닌 내 미완료 업무.
+   *  domestic=true  : 국내입력 탭의 모든 업무
+   *  domestic=false : 글로벌입력 탭에서 홈페이지·썸네일·이벤트가 아닌 요청
+   *  since(YYYY-MM-DD) 보다 업로드일이 오래된 것은 세기만 한다 (완료 표시를 빠뜨린 옛 행)
+   */
+  function buildOtherList(values, designerName, domestic, since) {
+    var header = findHeader(values), me = norm(designerName), items = [], old = 0;
+    for (var r = header.rowIndex + 1; r < values.length; r++) {
+      if (norm(values[r][header.cols.designer]) !== me || !me) continue;
+      var t = parseRow(values[r], header.cols, r + 1);
+      if (t.done) continue;
+      if (!domestic && t.eventKey && !/홈페이지|썸네일/.test(t.channel)) continue;
+      var dk = dateKey(t.uploadDate);
+      if (since && dk && dk < since) { old++; continue; }
+      var kind = /홈페이지/.test(t.channel) ? '홈페이지' : t.channel || '기타';
+      if (domestic) DOMESTIC_KINDS.some(function (k) { if (k[0].test(t.channel)) { kind = k[1]; return true; } });
+      items.push({
+        key: (domestic ? '국내|' : '해외|') + t.key, row: t.row, domestic: !!domestic, uploadDate: t.uploadDate, dateKey: dk,
+        channel: t.channel, purpose: kind, account: t.account, branch: t.branch, branchFolder: t.branchFolder, brand: brandOf(t.branch),
+        country: domestic ? '국내' : t.country || '기타', eventName: domestic ? null : t.eventName, keyword: t.keyword, note: t.note,
+        planUrl: t.planUrl, resolved: null
+      });
+    }
+    items.sort(function (a, b) { return a.dateKey < b.dateKey ? -1 : a.dateKey > b.dateKey ? 1 : a.row - b.row; });
+    return { items: items, old: old };
+  }
+
+  /** 같은 계정이 가장 최근에 완료한 카페 업무의 폴더 ID (카페는 계정마다 저장 방식이 달라 지난번을 따름). 없으면 '' */
+  function lastCafeFolder(values, account) {
+    var header = findHeader(values), best = '', bestKey = '';
+    for (var r = header.rowIndex + 1; r < values.length; r++) {
+      var row = values[r];
+      if (norm(row[header.cols.account]).toLowerCase() !== norm(account).toLowerCase() || !/카페/.test(row[header.cols.channel])) continue;
+      var id = folderIdFromUrl(row[header.cols.designFile]), dk = dateKey(row[header.cols.uploadDate]);
+      if (id && dk >= bestKey) { best = id; bestKey = dk; }
+    }
+    return best;
+  }
+
+  /**
+   * 국내 업무 → 경로 칸. 규칙을 모르면 null.
+   *  블로그        : 2026_블로그별 디자인파일 / 12월 / 블로그 / 12/24 / 261224_아이디_키워드
+   *  카페(date)    : 블로그와 같은 날짜 폴더
+   *  카페(branch)  : … / 12월 / 카페게시판 / 광교 / 261224_아이디_키워드
+   */
+  function domesticSpec(t, cafeStyle) {
+    var d = parseDate(t.uploadDate), account = norm(t.account).toLowerCase();
+    if (!d || !account || !norm(t.keyword)) return null;
+    var byDate = t.purpose === '블로그' || (t.purpose === '카페' && cafeStyle === 'date');
+    if (!byDate && !(t.purpose === '카페' && /^branch/.test(cafeStyle) && t.branchFolder)) return null;
+    var letters = function (s) { return String(s).toLowerCase().replace(/[^0-9a-z가-힣]/g, ''); };
+    var head = String(d.y).slice(2) + pad2(d.m) + pad2(d.d) + '_' + account;
+    var label = head + '_' + t.keyword.replace(/\s+/g, ' ').trim(), kw = letters(t.keyword.replace(/^\s*\d+월\s*/, '')) || letters(t.keyword); // "12월 팝업 3차" → 폴더는 "팝업 3차"인 경우가 있음
+    var is = function (name) { return function (n) { return norm(n) === name; }; };
+    return [
+      { level: '연도', label: d.y + '_블로그별 디자인파일', match: function (n) { return norm(n).indexOf(d.y + '_블로그별') === 0; } },
+      { level: '월', label: d.m + '월', match: is(d.m + '월') },
+      { level: '구분', label: byDate ? '블로그' : '카페게시판', match: is(byDate ? '블로그' : '카페게시판') },
+      byDate ? { level: '날짜', label: d.m + '/' + d.d, match: is(d.m + '/' + d.d) }
+        // "부평(단독)", "광주상무"(시트는 "광주")처럼 뒤에 글자가 더 붙은 폴더도 같은 지점
+        : { level: '지점', label: t.branchFolder, exact: is(norm(t.branchFolder)), match: function (n) { return norm(n).indexOf(norm(t.branchFolder)) === 0; } },
+      // 키워드는 띄어쓰기·기호를 빼고 비교, 앞에 지점명이 붙은 것도 인정 ("…_인천_리프테라2")
+      { level: '작업', label: label, exact: function (n) { return letters(n) === letters(label); },
+        match: function (n) { n = norm(n).toLowerCase(); return n.indexOf(head + '_') === 0 && letters(n.slice(head.length)).indexOf(kw) >= 0; } }
+    ];
+  }
+
+  function resolveDomestic(t, rootId, listChildren, cafeStyle) {
+    var spec = domesticSpec(t, cafeStyle);
+    if (!spec) return null;
+    var r = walkPath(spec, rootId, listChildren), last = spec.length - 1;
+    var home = String(cafeStyle || '').split(':')[1]; // 지난번에 두었던 폴더 이름
+    if (spec[last - 1].level !== '지점' || !home || spec[last - 1].match(home) || r.status !== 'create') return r;
+    // 지난번 폴더가 지점 폴더가 아니다: 지점 안 게시판 폴더(맘스팡·수다방)이거나 전혀 다른 곳(대행사업) → 다른 곳이면 짐작하지 않음
+    if (r.firstNewIndex !== last) return null;
+    var hits = [], homeSub = null;
+    listChildren(r.lastExistingId).filter(function (f) { return !/^\d{6}/.test(norm(f.name)); }).slice(0, 5).forEach(function (sub) {
+      if (norm(sub.name) === norm(home)) homeSub = sub;
+      listChildren(sub.id).forEach(function (f) { if (spec[last].match(f.name)) hits.push({ sub: sub, f: f }); });
+    });
+    // 같은 작업 폴더가 게시판마다 있으면 지난번에 쓴 게시판 쪽
+    if (hits.length > 1) hits = hits.filter(function (h) { return h.sub === homeSub; });
+    var hit = hits.length === 1 ? hits[0] : null, sub = hit ? hit.sub : homeSub;
+    if (!sub) return r;
+    return { status: hit ? 'ready' : 'create', firstNewIndex: hit ? -1 : last + 1, targetId: hit ? hit.f.id : null, lastExistingId: hit ? null : sub.id,
+      segments: r.segments.slice(0, last).concat([
+        { level: '게시판', name: sub.name, status: 'exists', id: sub.id },
+        hit ? { level: '작업', name: hit.f.name, status: 'exists', id: hit.f.id } : r.segments[last]]) };
   }
 
   /**
@@ -358,6 +460,10 @@ var CORE = (function () {
       var year = '20' + String(t.yymm).slice(0, 2);
       spec.unshift({ level: '연도', label: year, match: function (n) { return norm(n) === year; } });
     }
+    return walkPath(spec, rootId, listChildren);
+  }
+
+  function walkPath(spec, rootId, listChildren) {
     var segments = [];
     var parentId = rootId;
     var status = 'ready';
@@ -370,6 +476,7 @@ var CORE = (function () {
         continue;
       }
       var hits = listChildren(parentId).filter(function (f) { return s.match(f.name); });
+      if (hits.length > 1 && s.exact) { var same = hits.filter(function (f) { return s.exact(f.name); }); if (same.length === 1) hits = same; }
       if (hits.length === 1) {
         segments.push({ level: s.level, name: hits[0].name, status: 'exists', id: hits[0].id });
         parentId = hits[0].id;
@@ -531,6 +638,9 @@ var CORE = (function () {
   return {
     VERSION: VERSION,
     padRows: padRows,
+    buildOtherList: buildOtherList,
+    lastCafeFolder: lastCafeFolder,
+    resolveDomestic: resolveDomestic,
     isReadOnly: isReadOnly,
     EVENT_TYPES: EVENT_TYPES,
     buildCompletedList: buildCompletedList,

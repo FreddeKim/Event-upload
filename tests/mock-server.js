@@ -16,7 +16,7 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
-const { loadCore, sheetValues, makeDrive, TREE, weekSheetValues, WEEK_TREE } = require('./fixtures');
+const { loadCore, sheetValues, makeDrive, TREE, weekSheetValues, WEEK_TREE, domesticValues, DOMESTIC_TREE } = require('./fixtures');
 
 const args = process.argv.slice(2);
 const PORT = +(args.find(a => /^\d+$/.test(a)) || 8766);
@@ -31,12 +31,17 @@ const CODE_VERSION = (fs.readFileSync(path.join(root, 'src', 'Code.gs'), 'utf8')
 // 메모리 상태
 const sheet = WEEK ? weekSheetValues() : sheetValues();
 const drive = makeDrive(WEEK ? WEEK_TREE : TREE);
+const domestic = domesticValues(), homeDrive = makeDrive(DOMESTIC_TREE); // 국내 업무 (보기 전용)
 const files = {}; // folderId → [{id, name}]
 
 function tasks(designer) {
   const who = CORE.resolveDesigner(sheet, designer || '', '', {}, DESIGNER);
   const data = CORE.buildTaskList(sheet, who);
   data.tasks.forEach(t => { t.resolved = CORE.resolvePath(t, drive.rootId, drive.listChildren); });
+  const home = CORE.buildOtherList(domestic, who, true, '2026-01-01');
+  home.items.forEach(t => { t.resolved = CORE.resolveDomestic(t, 'ROOT', homeDrive.listChildren, { cafe_date: 'date', cafe_branch: 'branch' }[t.account] || ''); });
+  const abroad = CORE.buildOtherList(sheet, who, false, '2026-01-01');
+  Object.assign(data, { others: abroad.items.concat(home.items), othersOld: home.old + abroad.old, domesticGid: 7 });
   return Object.assign(data, {
     readOnly: READ_ONLY, designer: who, designers: CORE.listDesigners(sheet), sheetUrl: 'https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit', sheetGid: 0, loadedAt: new Date().toTimeString().slice(0, 8),
     versions: OLD_SERVER ? { code: '2026.11.20-1', core: null } : { code: CODE_VERSION, core: CORE.VERSION },

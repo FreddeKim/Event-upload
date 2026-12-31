@@ -24,16 +24,16 @@ var SHEET_W_KEY = 'sheetWidth';
 
 function sheetIsOpen() { return document.body.classList.contains('sheet-open'); }
 
-function sheetSrc(row) {
+function sheetSrc(row, tabGid) {
   var q = S.account.email ? '?authuser=' + encodeURIComponent(S.account.email) : '';
-  var gid = S.current && S.current.sheetGid != null ? S.current.sheetGid : 0;
+  var gid = tabGid != null ? tabGid : S.current && S.current.sheetGid != null ? S.current.sheetGid : 0;
   return S.current.sheetUrl + q + '#gid=' + gid + (row ? '&range=A' + row : '');
 }
 
 /** row: 시트 행 번호를 주면 그 행으로 이동 (이미 열려 있으면 다시 불러오지 않고 # 부분만 바꿔 이동) */
-function openSheet(row) {
+function openSheet(row, tabGid) {
   if (!S.current || !S.current.sheetUrl || S.current.sheetUrl === '#') return;
-  var f = $('spFrame'), src = sheetSrc(row);
+  var f = $('spFrame'), src = sheetSrc(row, tabGid);
   if (!f.getAttribute('src') || row || f.getAttribute('src').split('#')[0] !== src.split('#')[0]) f.setAttribute('src', src);
   $('spTab').href = src;
   $('sheetPane').hidden = false;
@@ -83,9 +83,9 @@ function setSheetWidth(px, save) {
 })();
 
 /** 행의 [시트 N행] — 오른쪽 시트 칸을 열고 그 행으로 이동 */
-function rowSheetBtn(row) {
+function rowSheetBtn(row, tabGid) {
   if (!row || !S.current || !S.current.sheetUrl || S.current.sheetUrl === '#') return null;
   var b = el('button', { cls: 'row-sheet', type: 'button', title: '협업 시트에서 이 요청의 행(' + row + '행) 보기', text: '시트 ' + row + '행' });
-  b.addEventListener('click', function (e) { e.stopPropagation(); openSheet(row); });
+  b.addEventListener('click', function (e) { e.stopPropagation(); openSheet(row, tabGid); });
   return b;
 }

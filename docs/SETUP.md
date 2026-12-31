@@ -72,3 +72,5 @@ Windows 설치나 관리자 승인 없이, 브라우저만으로 설치한다.
 | `SHEET_TAB` | 탭 이름 (`글로벌 입력`) |
 | `ROOT_FOLDER_ID` | `해외 디자인` 폴더 ID (URL의 `/folders/` 뒤) |
 | `DESIGNER_NAME` | 시트 P열에 적히는 본인 이름 |
+| `DOMESTIC_TAB` | 국내 업무 탭 이름 (비우면 국내 업무를 표시하지 않음) |
+| `DOMESTIC_ROOT_ID` | 국내 디자인 상위 폴더 ID — `2026_블로그별 디자인파일` 이 들어 있는 폴더 |

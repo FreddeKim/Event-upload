@@ -15,7 +15,7 @@
   --sage: #3f7458; --sage-soft: #e7f1eb;
   --amber: #8a5a10; --amber-soft: #fbf0dc;
   --err: #b3261e;  --err-soft: #fbe9e7;
-  --sh-jp: #d2647a; --sh-cn: #d98b4e; --sh-th: #6e9b7e; --sh-tw: #6f86c6; --sh-en: #9a7bc0;
+  --sh-jp: #d2647a; --sh-cn: #d98b4e; --sh-th: #6e9b7e; --sh-tw: #6f86c6; --sh-en: #9a7bc0; --sh-kr: #5f7f8c;
   --radius-s: 6px; --radius-m: 10px; --radius-l: 16px;
   --content: 1080px;           /* 본문 최대 폭 — 넓은 화면에서 가운데 정렬 */
   --drawer: min(460px, 46vw);  /* 좁은 앱 창에서도 목록 자리를 남긴다 */
@@ -51,6 +51,8 @@ button, input { font: inherit; color: inherit; }
 .tab[aria-selected="true"] .tab-count { color: var(--rose); }
 /* 완료 탭 행: 클릭·놓기 대상이 아님 */
 .req.drow { cursor: pointer; }                      /* 완료 행: 눌러서 수정본 올리기 */
+.req.other { cursor: default; } .req.other:hover { background: none; }   /* 그 밖의 업무: 보기 전용 */
+.plan-link { font-size: 12px; font-weight: 600; color: var(--rose); text-decoration: none; white-space: nowrap; } .plan-link:hover { text-decoration: underline; }
 .req.drow.no-folder { cursor: default; } .req.drow.no-folder:hover { background: none; }
 .where .mins { display: inline-block; font-size: 12.5px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; margin-right: 10px; }
 .open-folder { display: inline-flex; align-items: center; height: 26px; padding: 0 12px; border-radius: 999px; background: var(--rose-soft);

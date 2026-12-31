@@ -6,15 +6,15 @@
  * 화면 파일은 모듈 도구 없이 <script> 순서대로 읽힌다 (index.html). 함수는 파일끼리 공유되고, 함께 쓰는 상태는 state.js 의 S 에 있다.
  */
 // 서버(Code.gs·Core.gs) 버전과 같아야 한다 — tests/version.test.js 가 검사
-var CLIENT_VERSION = '2026.12.31-3';
+var CLIENT_VERSION = '2026.12.31-4';
 
 var DRIVE_UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files';
 
 var ALLOWED = /\.(jpe?g|png)$/i;
 
-var COUNTRY_ORDER = ['일본', '중국', '태국', '대만', '영어'];
+var COUNTRY_ORDER = ['일본', '중국', '태국', '대만', '영어', '국내'];
 
-var SHADE = { '일본': 'var(--sh-jp)', '중국': 'var(--sh-cn)', '태국': 'var(--sh-th)', '대만': 'var(--sh-tw)', '영어': 'var(--sh-en)' };
+var SHADE = { '일본': 'var(--sh-jp)', '중국': 'var(--sh-cn)', '태국': 'var(--sh-th)', '대만': 'var(--sh-tw)', '영어': 'var(--sh-en)', '국내': 'var(--sh-kr)' };
 
 var LOCAL_ORIGIN = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/;
 
