@@ -6,7 +6,7 @@
  * 화면 파일은 모듈 도구 없이 <script> 순서대로 읽힌다 (index.html). 함수는 파일끼리 공유되고, 함께 쓰는 상태는 state.js 의 S 에 있다.
  */
 // 서버(Code.gs·Core.gs) 버전과 같아야 한다 — tests/version.test.js 가 검사
-var CLIENT_VERSION = '2026.12.31-1';
+var CLIENT_VERSION = '2026.12.31-2';
 
 var DRIVE_UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files';
 

@@ -13,7 +13,9 @@ var CONFIG_DEFAULTS = {
   // 연결 다리(Bridge.html)가 응답할 PWA 주소. 쉼표로 여러 개. 실험은 로컬, 이후 실제 PWA 주소 추가
   PWA_ORIGINS: 'http://localhost:8770,https://freddekim.github.io',
   // 로그인 계정 → 시트 P열 디자이너 이름 (JSON). 예: {"a@daplan.com":"김준우"}. 없으면 DESIGNER_NAME 으로 시작하고 화면에서 바꿀 수 있음
-  DESIGNER_MAP: ''
+  DESIGNER_MAP: '',
+  // 읽기 전용: 비워 두면 자동 — 테스트 시트·폴더가 아니면 올리기·시트 기록을 막는다. 실제로 쓰려면 'off', 테스트에서도 막으려면 'on'
+  READ_ONLY: ''
 };
 
 function getConfig() {

@@ -97,6 +97,13 @@ function ensureFresh() {
   return false;
 }
 
+/** 읽기 전용(회사 시트 확인 중)이면 안내하고 false. 서버도 같은 기준으로 거절한다 (Code.gs assertWritable_) */
+function ensureWritable() {
+  if (!S.current || !S.current.readOnly) return true;
+  toast('지금은 읽기 전용입니다. 올리기와 시트 기록이 막혀 있습니다.');
+  return false;
+}
+
 /** 속도 측정값: 버전 표시에 마우스를 올리면 보임 (콘솔에도 기록) */
 function showTiming(tm, roundTripMs) {
   lastServerTiming = tm || null;

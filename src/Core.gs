@@ -10,7 +10,7 @@
  */
 var CORE = (function () {
   // 배포 버전 — Code.gs 의 CODE_VERSION, Index.html 의 CLIENT_VERSION 과 항상 같게 (tests/version.test.js 가 검사)
-  var VERSION = '2026.12.31-1';
+  var VERSION = '2026.12.31-2';
 
   var COUNTRY_BY_ACCOUNT = {
     drevers_jp: '일본',
@@ -20,14 +20,15 @@ var CORE = (function () {
     drevers_global: '영어'
   };
 
-  // 헤더 매칭 규칙: 공백 제거 후 비교. prefix=true 면 접두어 일치.
+  // 헤더 매칭 규칙: 셀의 첫 줄만(둘째 줄은 "(*형식: …)" 같은 설명), 공백 제거 후 비교. prefix=true 면 접두어 일치.
+  // 키워드는 '키워드(시술…)' 열 — 회사 시트에는 그 앞에 숨겨진 '키워드(지역)' 열이 있어 구분해야 한다.
   var COLUMN_RULES = {
     requestDate: { label: '요청일자' },
     uploadDate: { label: '업로드일자' },
     channel: { label: '채널구분' },
     account: { label: '아이디' },
     branch: { label: '지점' },
-    keyword: { label: '키워드', prefix: true },
+    keyword: { label: '키워드(시술', prefix: true },
     note: { label: '요청사항' },
     team: { label: '팀' },
     owner: { label: '담당' },
@@ -49,7 +50,7 @@ var CORE = (function () {
   function findHeader(values) {
     var limit = Math.min(values.length, HEADER_SCAN_ROWS);
     for (var r = 0; r < limit; r++) {
-      var cells = values[r].map(norm);
+      var cells = values[r].map(function (v) { return norm(String(v == null ? '' : v).trim().split('\n')[0]); });
       if (cells.indexOf('디자이너') === -1 || cells.indexOf('작업완료') === -1) continue;
 
       var cols = {};
@@ -352,6 +353,11 @@ var CORE = (function () {
    */
   function resolvePath(t, rootId, listChildren) {
     var spec = pathSpec(t);
+    // 회사 드라이브는 루트 바로 아래가 연도 폴더(2024~2027), 테스트 드라이브는 바로 연월 폴더 → 연도 폴더가 있는 곳에서만 한 칸 더 거친다
+    if (listChildren(rootId).some(function (f) { return /^20\d\d$/.test(norm(f.name)); })) {
+      var year = '20' + String(t.yymm).slice(0, 2);
+      spec.unshift({ level: '연도', label: year, match: function (n) { return norm(n) === year; } });
+    }
     var segments = [];
     var parentId = rootId;
     var status = 'ready';
@@ -500,8 +506,22 @@ var CORE = (function () {
     return { ok: row !== null && wrongRows.length === 0, row: row, wrongRows: wrongRows };
   }
 
+  /**
+   * 읽기 전용인가 (올리기·시트 기록 막기).
+   *  - READ_ONLY 'on' → 항상 막음
+   *  - 시트와 드라이브 중 한쪽만 테스트 → 항상 막음 (회사 시트에 테스트 폴더 링크가 적히는 사고 방지)
+   *  - 둘 다 테스트 → 허용 / 둘 다 테스트가 아님 → READ_ONLY 가 'off' 일 때만 허용
+   */
+  function isReadOnly(cfg, test) {
+    var flag = String(cfg.READ_ONLY || '').trim().toLowerCase();
+    var testSheet = cfg.SHEET_ID === test.SHEET_ID, testRoot = cfg.ROOT_FOLDER_ID === test.ROOT_FOLDER_ID;
+    if (flag === 'on' || testSheet !== testRoot) return true;
+    return !testSheet && flag !== 'off';
+  }
+
   return {
     VERSION: VERSION,
+    isReadOnly: isReadOnly,
     EVENT_TYPES: EVENT_TYPES,
     buildCompletedList: buildCompletedList,
     folderIdFromUrl: folderIdFromUrl,

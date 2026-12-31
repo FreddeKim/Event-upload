@@ -3,7 +3,7 @@
  * 시트/드라이브 접근은 여기서만 하고, 해석 로직은 Core.gs 에 맡긴다.
  */
 // 배포 버전 — Core.gs 의 VERSION, Index.html 의 CLIENT_VERSION 과 항상 같게
-var CODE_VERSION = '2026.12.31-1';
+var CODE_VERSION = '2026.12.31-2';
 
 function doGet(e) {
   // PWA 연결 다리: 웹앱URL?bridge=1 — PWA 화면 안에 숨은 iframe 으로 뜬다
@@ -32,6 +32,11 @@ function apiWhoAmI() {
     versions: { code: CODE_VERSION, core: CORE.VERSION || null },
     token: ScriptApp.getOAuthToken() // PWA 가 Drive API 를 직접 부를 수 있는지 확인용 (허용된 주소로만 전달됨)
   };
+}
+
+/** 올리기·시트 기록 직전에 부름. 읽기 전용이면 폴더 하나 만들지 않고 여기서 멈춘다 */
+function assertWritable_(cfg) {
+  if (CORE.isReadOnly(cfg, CONFIG_DEFAULTS)) throw new Error('읽기 전용 상태입니다 — 올리기와 시트 기록이 막혀 있습니다.');
 }
 
 /** 시트 탭 + 전체 값 */
@@ -71,6 +76,7 @@ function apiGetTasks(designer) {
     listCacheHits: listChildren.stats.cacheHits, totalMs: Date.now() - t0, driveApi: typeof Drive !== 'undefined' };
   result.versions = { code: CODE_VERSION, core: CORE.VERSION || null };
   result.designer = who;
+  result.readOnly = CORE.isReadOnly(cfg, CONFIG_DEFAULTS); // 화면에서도 올리기를 막고 안내
   result.designers = CORE.listDesigners(values); // 디자이너 선택 목록
   result.sheetUrl = 'https://docs.google.com/spreadsheets/d/' + cfg.SHEET_ID + '/edit';
   result.sheetGid = read.sheet.getSheetId(); // 앱 안 시트 칸을 '글로벌입력' 탭으로 바로 열기
@@ -123,6 +129,7 @@ function apiListFiles(folderId) {
  * 잠금 안에서 재확인 → 생성하므로 두 번 눌러도 폴더가 중복되지 않는다.
  */
 function apiPrepareUpload(key, files, designer) {
+  assertWritable_(getConfig());
   var found = findTaskByKey_(key, designer);
   var t = found.task, cfg = found.cfg;
 
@@ -167,6 +174,7 @@ function apiPrepareUpload(key, files, designer) {
  */
 function apiPrepareRevision(folderId, files, designer) {
   var cfg = getConfig();
+  assertWritable_(cfg);
   var values = readSheet_(cfg).values;
   if (!CORE.isCompletedFolder(values, designerFor_(cfg, values, designer), folderId)) {
     throw new Error('완료된 요청의 폴더가 아닙니다. 완료 탭을 새로고침한 뒤 다시 시도해 주세요.');
@@ -188,6 +196,7 @@ function apiPrepareRevision(folderId, files, designer) {
  */
 function apiComplete(key, folderId, minutes, designer) {
   var cfg = getConfig();
+  assertWritable_(cfg);
   var folderUrl = 'https://drive.google.com/drive/folders/' + DriveApp.getFolderById(folderId).getId();
 
   var lock = LockService.getScriptLock();

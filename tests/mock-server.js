@@ -22,6 +22,7 @@ const args = process.argv.slice(2);
 const PORT = +(args.find(a => /^\d+$/.test(a)) || 8766);
 const WEEK = args.includes('--week');
 const OLD_SERVER = args.includes('--old-server');
+const READ_ONLY = args.includes('--readonly'); // 회사 시트 읽기 전용 상황
 const root = path.join(__dirname, '..');
 const CORE = loadCore();
 const DESIGNER = '김준우';
@@ -37,7 +38,7 @@ function tasks(designer) {
   const data = CORE.buildTaskList(sheet, who);
   data.tasks.forEach(t => { t.resolved = CORE.resolvePath(t, drive.rootId, drive.listChildren); });
   return Object.assign(data, {
-    designer: who, designers: CORE.listDesigners(sheet), sheetUrl: 'https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit', sheetGid: 0, loadedAt: new Date().toTimeString().slice(0, 8),
+    readOnly: READ_ONLY, designer: who, designers: CORE.listDesigners(sheet), sheetUrl: 'https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit', sheetGid: 0, loadedAt: new Date().toTimeString().slice(0, 8),
     versions: OLD_SERVER ? { code: '2026.11.20-1', core: null } : { code: CODE_VERSION, core: CORE.VERSION },
   });
 }

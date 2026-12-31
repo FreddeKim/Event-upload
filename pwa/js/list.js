@@ -42,7 +42,7 @@ function render(r) {
   h1.appendChild(document.createTextNode(r.tasks.length ? '남은 요청 ' : '남은 요청이 없습니다'));
   if (r.tasks.length) { h1.appendChild(el('b', { text: String(r.tasks.length) })); h1.appendChild(document.createTextNode('건')); }
   var bulkBtn = r.tasks.length ? el('button', { cls: 'bulk-btn', type: 'button', title: '지점 폴더 여러 개를 한 번에 — 폴더 이름으로 요청을 찾아 짝짓습니다 (폴더를 목록에 끌어다 놓아도 됩니다)', text: '폴더째 올리기' }) : null;
-  if (bulkBtn) bulkBtn.addEventListener('click', function () { if (ensureFresh()) $('dirInput').click(); });
+  if (bulkBtn) bulkBtn.addEventListener('click', function () { if (ensureFresh() && ensureWritable()) $('dirInput').click(); });
   var head = el('div', { cls: 'lead' }, [h1, designerPicker(r), sheetButton(r.sheetUrl), bulkBtn,
     r.stale
       ? el('span', { cls: 'stale' + (r.loadError ? ' err' : ''), text: r.loadError
@@ -53,6 +53,8 @@ function render(r) {
   var lead = $('lead');
   lead.innerHTML = '';
   lead.appendChild(head);
+  if (r.readOnly) lead.appendChild(el('div', { cls: 'notice-bar warn', id: 'readOnlyBar' }, [
+    el('span', { text: '읽기 전용 — 목록과 폴더 경로만 확인할 수 있습니다. 올리기와 시트 기록은 막혀 있습니다.' })]));
   var fbox = filterCard(r.tasks, shown.length);
   if (fbox) lead.appendChild(fbox);
 
@@ -139,17 +141,17 @@ function statusBadge(res) {
  * 경로: 기존=흐림, 신규=초록 +이름, 중복=빨강. 끝에 가장 깊은 기존 폴더 열기.
  * compact: 목록에서는 회차 / 지점 / 용도만 (연월·국가·02.팝업이벤트는 행에 이미 드러남), 전체 경로는 마우스를 올리면
  */
-var COMPACT_FROM = 3;
-
 function pathCell(res, tag, compact) {
   var box = el(tag || 'div', { cls: 'path' });
   var deepest = null;
+  // 이벤트 칸까지 줄임 (회사 드라이브는 앞에 연도 칸이 하나 더 있어 개수가 아니라 칸 이름으로 찾음)
+  var from = res.segments.map(function (s) { return s.level; }).indexOf('이벤트') + 1;
   var full = res.segments.map(function (s) { return (s.status === 'new' ? '+' : '') + s.name; }).join(' / ');
   if (compact) box.title = full;
   res.segments.forEach(function (s, i) {
     if (s.status === 'exists') deepest = s.id;
-    if (compact && i < COMPACT_FROM) return;
-    if (compact && i === COMPACT_FROM) box.appendChild(el('span', { cls: 'sep', text: '… /' }));
+    if (compact && i < from) return;
+    if (compact && i === from) box.appendChild(el('span', { cls: 'sep', text: '… /' }));
     else if (i) box.appendChild(el('span', { cls: 'sep', text: '/' }));
     if (s.status === 'exists') box.appendChild(el('span', { cls: 'seg', text: s.name }));
     else if (s.status === 'new') box.appendChild(el('span', { cls: 'seg seg-new', text: '+' + s.name }));

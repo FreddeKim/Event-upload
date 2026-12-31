@@ -45,7 +45,7 @@ function bulkTasks() {
  */
 function openBulk(entries, row) {
   if (!S.current) { toast('요청 목록을 불러온 뒤에 다시 놓아 주세요.'); return true; }
-  if (!ensureFresh()) return true;
+  if (!ensureFresh() || !ensureWritable()) return true;
   var r, title = '폴더째 올리기';
   if (row) {
     var bk = BULK.branchKey(row.branchFolder || row.branch);

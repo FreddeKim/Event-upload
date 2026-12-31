@@ -7,6 +7,7 @@
  */
 
 function startPick(files) {
+  if (!ensureWritable()) return;
   S.picked = Array.prototype.slice.call(files);
   var bar = $('pickBar');
   bar.innerHTML = '';
@@ -38,7 +39,7 @@ function remember(folderId, name, id) {
  */
 function openRevision(x, files) {
   var folderId = folderIdOf(x);
-  if (!folderId) return;
+  if (!folderId || !ensureWritable()) return;
   if (S.panel && S.panel.mode === 'revise' && S.panel.targetId === folderId) { if (files && files.length) addFiles(files); return; }
   S.panel = { mode: 'revise', task: x, key: 'rev:' + folderId, items: [], existing: Object.assign({}, S.knownFiles[folderId] || {}), targetId: folderId };
   var chip = $('dlgBadge');
@@ -81,7 +82,7 @@ function renderExisting(fs) {
 }
 
 function openPanel(t, files) {
-  if (!ensureFresh()) return;
+  if (!ensureFresh() || !ensureWritable()) return;
   // 이미 올리는 중인 요청이면 서랍을 다시 열지 않음 (같은 요청을 두 번 완료 처리하는 일 방지)
   var running = jobFor(t.key);
   if (running) {
