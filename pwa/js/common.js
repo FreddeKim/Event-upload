@@ -2,7 +2,7 @@
  * common.js — 공통 도구
  * $·el(화면 요소 만들기)·store(이 PC 저장)·날짜/크기 표시·toast·국가 배지·요청 이름. 상태를 갖지 않는다.
  *
- * 화면 파일은 모듈 도구 없이 <script> 순서대로 읽힌다 (index.html). 함수·전역 변수는 파일끼리 공유된다.
+ * 화면 파일은 모듈 도구 없이 <script> 순서대로 읽힌다 (index.html). 함수는 파일끼리 공유되고, 함께 쓰는 상태는 state.js 의 S 에 있다.
  */
 function $(id) { return document.getElementById(id); }
 

@@ -1,11 +1,10 @@
 /**
  * tasks.js — 업무 목록 데이터
  * 목록 불러오기(load)·지난 목록 먼저 보여 주기·창으로 돌아오면 새로고침·입력 중 다시 그리기 미루기·버전 확인.
- * 현재 목록은 전역 current 하나에 있다.
+ * 현재 목록은 S.current (state.js). 바꾸는 곳은 이 파일뿐.
  *
- * 화면 파일은 모듈 도구 없이 <script> 순서대로 읽힌다 (index.html). 함수·전역 변수는 파일끼리 공유된다.
+ * 화면 파일은 모듈 도구 없이 <script> 순서대로 읽힌다 (index.html). 함수는 파일끼리 공유되고, 함께 쓰는 상태는 state.js 의 S 에 있다.
  */
-var current = null;
 
 function setState(msg, isError) {
   var list = $('list');
@@ -28,10 +27,10 @@ function busyTyping() {
 function renderWhenFree() {
   if (busyTyping()) { pendingRender = true; return; }
   pendingRender = false;
-  render(current);
+  render(S.current);
 }
 
-function flushRender() { if (pendingRender && current) setTimeout(function () { if (pendingRender) renderWhenFree(); }, 0); }
+function flushRender() { if (pendingRender && S.current) setTimeout(function () { if (pendingRender) renderWhenFree(); }, 0); }
 
 document.addEventListener('focusout', flushRender);
 
@@ -39,11 +38,11 @@ document.addEventListener('focusout', flushRender);
 var AUTO_REFRESH_MS = 3 * 60 * 1000;
 
 function refreshOnReturn() {
-  if (document.hidden || !bridge || !current || current.stale || $('refresh').disabled) return;
+  if (document.hidden || !S.bridge || !S.current || S.current.stale || $('refresh').disabled) return;
   if (Date.now() - lastLoadAt < AUTO_REFRESH_MS) return;
   load();
-  doneStale = true;              // 완료 탭은 다음에 열 때 새로 불러옴
-  if (view === 'done' && !busyTyping()) loadDone();
+  markDoneStale();
+  if (S.view === 'done' && !busyTyping()) loadDone();
 }
 
 window.addEventListener('focus', refreshOnReturn);
@@ -52,13 +51,13 @@ document.addEventListener('visibilitychange', refreshOnReturn);
 
 function load() {
   $('refresh').disabled = true;
-  if (!current) setState('협업 시트와 드라이브 폴더를 확인하는 중…');
-  else if (current.stale) render(current);           // "새로 불러오는 중" 표시
+  if (!S.current) setState('협업 시트와 드라이브 폴더를 확인하는 중…');
+  else if (S.current.stale) render(S.current);           // "새로 불러오는 중" 표시
   var seq = ++loadSeq, t0 = Date.now();
-  return call('apiGetTasks', chosenDesigner)
+  return call('apiGetTasks', S.designer)
     .then(function (r) {
       if (seq !== loadSeq) return;                      // 더 나중에 부른 요청이 있으면 그 결과를 씀
-      $('refresh').disabled = false; current = r; lastLoadAt = Date.now();
+      $('refresh').disabled = false; setTasks(r); lastLoadAt = Date.now();
       showTiming(r.timing, Date.now() - t0);
       saveSnapshot(r);
       // 완료 처리가 끝난 요청은 시트에서 빠졌으니 대기열 기록도 행과 연결을 끊음 (목록에서 자연히 사라짐)
@@ -67,8 +66,8 @@ function load() {
     .catch(function (e) {
       if (seq !== loadSeq) return;
       $('refresh').disabled = false;
-      if (current && current.stale) { current.loadError = e.message; render(current); return; } // 지난 목록은 그대로 두고 알림
-      if (view === 'todo') setState('불러오지 못했습니다: ' + e.message, true);
+      if (S.current && S.current.stale) { S.current.loadError = e.message; render(S.current); return; } // 지난 목록은 그대로 두고 알림
+      if (S.view === 'todo') setState('불러오지 못했습니다: ' + e.message, true);
     });
 }
 
@@ -77,23 +76,23 @@ function load() {
 var SNAPSHOT_KEY = 'lastTasks';
 
 function saveSnapshot(r) {
-  try { store(SNAPSHOT_KEY, JSON.stringify({ designer: chosenDesigner || '', at: Date.now(), data: r })); } catch (e) { /* 저장 공간 부족 등 — 무시 */ }
+  try { store(SNAPSHOT_KEY, JSON.stringify({ designer: S.designer || '', at: Date.now(), data: r })); } catch (e) { /* 저장 공간 부족 등 — 무시 */ }
 }
 
 function showSnapshot() {
   var snap = null;
   try { snap = JSON.parse(store(SNAPSHOT_KEY) || 'null'); } catch (e) { snap = null; }
-  if (!snap || !snap.data || (snap.designer || '') !== (chosenDesigner || '')) return;
+  if (!snap || !snap.data || (snap.designer || '') !== (S.designer || '')) return;
   if (Date.now() - snap.at > 7 * 24 * 3600 * 1000) return;     // 일주일 넘은 건 보여주지 않음
-  current = snap.data;
-  current.stale = true;
-  current.staleAt = snap.at;
-  render(current);
+  snap.data.stale = true;
+  snap.data.staleAt = snap.at;
+  setTasks(snap.data);
+  render(S.current);
 }
 
 /** 지난 목록을 보고 있으면 안내하고 false (올리기·폴더째 올리기 막기) */
 function ensureFresh() {
-  if (!current || !current.stale) return true;
+  if (!S.current || !S.current.stale) return true;
   toast('최신 업무 목록을 불러오는 중입니다. 잠시 후 다시 해 주세요.');
   return false;
 }

@@ -2,7 +2,7 @@
  * account.js — 로그인 상태
  * 어느 구글 계정으로 연결됐는지 확인·표시, 계정 메뉴, 서버 주소 설정 화면.
  *
- * 화면 파일은 모듈 도구 없이 <script> 순서대로 읽힌다 (index.html). 함수·전역 변수는 파일끼리 공유된다.
+ * 화면 파일은 모듈 도구 없이 <script> 순서대로 읽힌다 (index.html). 함수는 파일끼리 공유되고, 함께 쓰는 상태는 state.js 의 S 에 있다.
  */
 // 로그인·로그아웃은 크롬의 구글 계정이 담당한다. 앱은 "지금 어떤 계정으로 연결됐는지"를 확인해 보여줄 뿐.
 //  - 연결 직후, 메뉴의 "다시 확인", 창으로 돌아올 때(5분 넘게 지났으면) apiWhoAmI 로 확인
@@ -11,15 +11,14 @@ var COMPANY_DOMAIN = /(^|\.)daplan\.com$/;
 
 var RECHECK_MS = 5 * 60 * 1000;
 
-var account = { state: 'checking', email: '', checkedAt: null, error: '' };
 
 function setAccount(patch) {
-  Object.keys(patch).forEach(function (k) { account[k] = patch[k]; });
+  Object.keys(patch).forEach(function (k) { S.account[k] = patch[k]; });
   renderAccount();
 }
 
 function renderAccount() {
-  var a = account;
+  var a = S.account;
   $('acctDot').className = 'dot ' + a.state;
   $('acctName').textContent = a.email || (a.state === 'fail' ? '로그인 확인 필요' : '연결 중');
   $('acct').title = a.email ? a.email + ' 계정으로 연결됨' : '';
@@ -34,7 +33,7 @@ function renderAccount() {
 
   var bar = $('authBar');
   bar.innerHTML = '';
-  if (a.state === 'fail' && bridge) {
+  if (a.state === 'fail' && S.bridge) {
     var again = el('button', { cls: 'btn', type: 'button', text: '다시 연결' });
     again.addEventListener('click', connect);
     bar.appendChild(el('div', { cls: 'notice-bar fail' }, [
@@ -47,14 +46,14 @@ function renderAccount() {
 
 /** apiWhoAmI 로 현재 계정 확인. 응답이 없으면(세션 만료 등) 15초 뒤 실패로 본다 */
 function checkAccount() {
-  if (!bridge) return Promise.resolve();
+  if (!S.bridge) return Promise.resolve();
   setAccount({ state: 'checking' });
   var timeout = new Promise(function (_, rej) { setTimeout(function () { rej(new Error('응답 없음')); }, 15000); });
   return Promise.race([call('apiWhoAmI'), timeout])
     .then(function (me) {
-      var prev = account.email;
+      var prev = S.account.email;
       setAccount({ email: me.email || '', state: COMPANY_DOMAIN.test(me.domain || '') ? 'ok' : 'warn', checkedAt: new Date(), error: '' });
-      if (prev && me.email && prev !== me.email && current) load(); // 다른 계정으로 바뀌었으면 목록도 새로
+      if (prev && me.email && prev !== me.email && S.current) load(); // 다른 계정으로 바뀌었으면 목록도 새로
     })
     .catch(function (e) { setAccount({ state: 'fail', error: e.message, checkedAt: new Date() }); });
 }

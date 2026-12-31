@@ -2,7 +2,7 @@
  * dragdrop.js — 끌어다 놓기
  * 창에 이미지·폴더를 끌어올 때 안내, 놓은 위치(요청 행/빈 곳/서랍)에 따라 나눠 보내기, 탐색기 우클릭 보내기(launchQueue).
  *
- * 화면 파일은 모듈 도구 없이 <script> 순서대로 읽힌다 (index.html). 함수·전역 변수는 파일끼리 공유된다.
+ * 화면 파일은 모듈 도구 없이 <script> 순서대로 읽힌다 (index.html). 함수는 파일끼리 공유되고, 함께 쓰는 상태는 state.js 의 S 에 있다.
  */
 var dragDepth = 0;
 
@@ -12,7 +12,7 @@ function rowAt(e) { return e.target.closest && e.target.closest('.req:not(.no-fo
 
 function clearTargets() { Array.prototype.forEach.call(document.querySelectorAll('.req.drop-target'), function (r) { r.classList.remove('drop-target'); }); }
 
-function taskByKey(key) { return current && current.tasks.filter(function (t) { return t.key === key; })[0]; }
+function taskByKey(key) { return S.current && S.current.tasks.filter(function (t) { return t.key === key; })[0]; }
 
 window.addEventListener('dragenter', function (e) {
   if (!hasFiles(e)) return;
@@ -40,8 +40,8 @@ var guideKey = '';
 
 function dropGuide(row, e) {
   var body = document.body;
-  var onDrawer = panel && e.target.closest && e.target.closest('#drawer');
-  var mode = bulk ? 'none' : onDrawer ? 'none' : row ? 'row' : 'free';
+  var onDrawer = S.panel && e.target.closest && e.target.closest('#drawer');
+  var mode = S.bulk ? 'none' : onDrawer ? 'none' : row ? 'row' : 'free';
   var title = '', sub = '';
   if (mode === 'row') {
     var key = row.getAttribute('data-key');
@@ -57,7 +57,7 @@ function dropGuide(row, e) {
   } else if (mode === 'free') {
     title = '여기에 놓으세요';
     sub = ['폴더|폴더·파일 이름으로 요청을 찾아 한 번에 짝짓기 (인쇄용·리사이징 함께)',
-      panel ? '이미지|지금 열린 요청에 추가' : '이미지|어느 요청에 올릴지 고르기'];
+      S.panel ? '이미지|지금 열린 요청에 추가' : '이미지|어느 요청에 올릴지 고르기'];
   }
   var k = mode + '|' + title + '|' + String(sub);
   if (k === guideKey) return;
@@ -96,7 +96,7 @@ window.addEventListener('drop', function (e) {
   if (entries.some(function (en) { return en.isDirectory; })) {
     var rowKey = row && row.getAttribute('data-key'), isDone = row && row.classList.contains('drow');
     readEntries(entries).then(function (list) {
-      if (!rowKey) { if (view === 'done') showView('todo'); openBulk(list); return; }
+      if (!rowKey) { if (S.view === 'done') showView('todo'); openBulk(list); return; }
       var imgs = list.map(function (x) { return x.file; }).filter(function (f) { return ALLOWED.test(f.name); });
       if (!imgs.length) { toast('놓은 폴더에 JPG·PNG 이미지가 없습니다.'); return; }
       if (isDone) { var x = doneByKey(rowKey); if (x) openRevision(x, imgs); return; }
@@ -108,15 +108,15 @@ window.addEventListener('drop', function (e) {
     });
     return;
   }
-  if (bulk) return; // 확인 표가 열려 있는 동안 낱장은 받지 않음
+  if (S.bulk) return; // 확인 표가 열려 있는 동안 낱장은 받지 않음
   var files = Array.prototype.slice.call(e.dataTransfer.files);
   if (row) {                                   // ① 요청 행 위
     var t = taskByKey(row.getAttribute('data-key'));
     if (row.classList.contains('drow')) { var x = doneByKey(row.getAttribute('data-key')); if (x) openRevision(x, files); } // 완료 행 → 수정본
     else if (t) { cancelPick(); openPanel(t, files); }
-  } else if (panel) {                          // ② 서랍이 열려 있으면 어디든
+  } else if (S.panel) {                          // ② 서랍이 열려 있으면 어디든
     addFiles(files);
-  } else if (current) {                        // 빈 곳 → 요청 고르기 (완료 탭이었다면 할 일 탭으로)
+  } else if (S.current) {                        // 빈 곳 → 요청 고르기 (완료 탭이었다면 할 일 탭으로)
     showView('todo');
     startPick(files);
   }
@@ -127,7 +127,7 @@ if ('launchQueue' in window) {
   window.launchQueue.setConsumer(function (params) {
     if (!params.files || !params.files.length) return;
     Promise.all(params.files.map(function (h) { return h.getFile(); })).then(function (files) {
-      if (panel) addFiles(files);
+      if (S.panel) addFiles(files);
       else { showView('todo'); startPick(files); }
     });
   });

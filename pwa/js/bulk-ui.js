@@ -2,11 +2,10 @@
  * bulk-ui.js — 폴더째 올리기 화면
  * 폴더를 읽어 요청과 짝지은 확인 표 → 건별 소요시간 → 대기열. 짝짓기 규칙은 ../bulk.js (테스트 있음).
  *
- * 화면 파일은 모듈 도구 없이 <script> 순서대로 읽힌다 (index.html). 함수·전역 변수는 파일끼리 공유된다.
+ * 화면 파일은 모듈 도구 없이 <script> 순서대로 읽힌다 (index.html). 함수는 파일끼리 공유되고, 함께 쓰는 상태는 state.js 의 S 에 있다.
  */
 // 예전처럼 국가·지점 폴더를 통째로 놓으면 폴더 이름(지점/인쇄용·리사이징)으로 요청을 찾아 짝짓고,
 // 확인 표에서 건별 소요시간만 넣으면 모두 대기열에 맡긴다. 짝짓기 규칙은 bulk.js (tests/bulk.test.js).
-var bulk = null; // { groups, ignored }
 
 /** 놓은 항목(폴더 포함) → [{ file, path }]. 폴더는 끝까지 펼친다 */
 function readEntries(entries) {
@@ -34,7 +33,7 @@ function readEntries(entries) {
 }
 
 function bulkTasks() {
-  return ((current && current.tasks) || []).filter(function (t) { return !jobFor(t.key); });
+  return ((S.current && S.current.tasks) || []).filter(function (t) { return !jobFor(t.key); });
 }
 
 /**
@@ -45,7 +44,7 @@ function bulkTasks() {
  *             폴더·파일 이름에 용도가 없으면(이미지만 있는 폴더) false → 호출한 쪽이 기존처럼 그 요청 서랍을 연다
  */
 function openBulk(entries, row) {
-  if (!current) { toast('요청 목록을 불러온 뒤에 다시 놓아 주세요.'); return true; }
+  if (!S.current) { toast('요청 목록을 불러온 뒤에 다시 놓아 주세요.'); return true; }
   if (!ensureFresh()) return true;
   var r, title = '폴더째 올리기';
   if (row) {
@@ -66,7 +65,7 @@ function openBulk(entries, row) {
   if (!r.groups.length) { toast('놓은 폴더에 JPG·PNG 이미지가 없습니다.'); return true; }
   r.groups.forEach(function (g) { g.on = g.auto = !!g.key; g.minutes = ''; });
   r.title = title;
-  bulk = r;
+  S.bulk = r;
   $('bulkTitle').textContent = title;
   $('bulk').hidden = false;
   document.body.classList.add('bulk-open');
@@ -77,7 +76,7 @@ function openBulk(entries, row) {
 }
 
 function closeBulk() {
-  bulk = null;
+  S.bulk = null;
   $('bulk').hidden = true;
   document.body.classList.remove('bulk-open');
   flushRender(); // 표가 열려 있는 동안 미뤄 둔 새 목록 그리기
@@ -89,20 +88,20 @@ function bulkBlocker(g) {
   if (!t) return '목록에 없는 요청입니다 — 새로고침해 주세요';
   if (t.resolved && t.resolved.status === 'ambiguous') return '드라이브에 후보 폴더가 여러 개라 올릴 수 없습니다';
   if (jobFor(g.key)) return '이미 올리는 중인 요청입니다';
-  if (BULK.conflicts(bulk.groups.filter(function (x) { return x.on; })).indexOf(g.id) >= 0) return '같은 요청을 두 폴더가 골랐습니다';
+  if (BULK.conflicts(S.bulk.groups.filter(function (x) { return x.on; })).indexOf(g.id) >= 0) return '같은 요청을 두 폴더가 골랐습니다';
   return '';
 }
 
 function renderBulk() {
-  if (!bulk) return;
-  var groups = bulk.groups, ul = $('bulkList');
+  if (!S.bulk) return;
+  var groups = S.bulk.groups, ul = $('bulkList');
   var auto = groups.filter(function (g) { return g.auto; }).length;
   // 모든 폴더가 같은 바깥 폴더("중국작업/…") 안이면 줄마다 반복하지 않고 제목 아래 한 번만
   var root = groups[0].folder.split('/')[0];
   var shared = groups.length > 1 && groups.every(function (g) { return g.folder === root || g.folder.indexOf(root + '/') === 0; }) ? root + '/' : '';
   var unit = groups.some(function (g) { return g.split; }) ? '묶음 ' : '폴더 '; // 파일 이름으로 나뉘면 폴더 수가 아님
   $('bulkSub').textContent = (shared ? '「' + root + '」 안의 ' : '') + unit + groups.length + '개 중 ' + auto + '개를 요청과 자동으로 짝지었습니다' +
-    (bulk.ignored ? ' · 이미지가 아닌 파일 ' + bulk.ignored + '개 제외' : '');
+    (S.bulk.ignored ? ' · 이미지가 아닌 파일 ' + S.bulk.ignored + '개 제외' : '');
   ul.innerHTML = '';
   var tasks = bulkTasks();
   groups.forEach(function (g, idx) {
@@ -153,14 +152,14 @@ function renderBulk() {
 }
 
 function bulkReady() {
-  var on = bulk.groups.filter(function (g) { return g.on; });
+  var on = S.bulk.groups.filter(function (g) { return g.on; });
   var blocked = on.filter(function (g) { return bulkBlocker(g); });
   var noMin = on.filter(function (g) { return !(/^\d+$/.test(g.minutes) && +g.minutes >= 1); });
   return { on: on, blocked: blocked, noMin: noMin };
 }
 
 function updateBulkFoot() {
-  if (!bulk) return;
+  if (!S.bulk) return;
   var s = bulkReady();
   var files = s.on.reduce(function (n, g) { return n + g.files.length; }, 0);
   $('bulkInfo').textContent = !s.on.length ? '올릴 폴더를 체크해 주세요'
@@ -171,27 +170,27 @@ function updateBulkFoot() {
   go.disabled = !s.on.length || !!s.blocked.length || !!s.noMin.length;
   go.textContent = s.on.length ? s.on.length + '건 · ' + files + '장 맡기기' : '맡기기';
   Array.prototype.forEach.call(document.querySelectorAll('#bulkList .b-row'), function (li) {
-    var g = bulk.groups[+li.getAttribute('data-idx')];
+    var g = S.bulk.groups[+li.getAttribute('data-idx')];
     li.classList.toggle('need-min', g.on && !g.minutes);
   });
 }
 
 function submitBulk() {
-  if (!bulk || $('bulkGo').disabled) return;
+  if (!S.bulk || $('bulkGo').disabled) return;
   var s = bulkReady();
   s.on.forEach(function (g) {
     var t = taskByKey(g.key);
-    jobs.push({
-      id: ++jobSeq, mode: 'upload', task: t, key: t.key, designer: chosenDesigner, minutes: g.minutes, targetId: null,
+    addJob({
+      mode: 'upload', task: t, key: t.key, designer: S.designer, minutes: g.minutes, targetId: null,
       items: g.files.map(function (f) { return { file: f, thumb: '', state: 'wait', progress: 0 }; }),
       state: 'queued', error: '', createdAt: Date.now()
     });
   });
-  var added = jobs.slice(-s.on.length);
+  var added = S.jobs.slice(-s.on.length);
   closeBulk();
   openQueue();
   renderQueue();
-  if (view === 'todo' && current) render(current);
+  if (S.view === 'todo' && S.current) render(S.current);
   toast(added.length + '건을 맡겼습니다. 다 올라가면 시트에 자동으로 완료 처리됩니다.');
   added.forEach(runJob); // 준비(폴더 확인)는 serialPrep 으로 한 건씩, 파일 전송은 FILE_SLOTS 만큼 동시에
 }

@@ -805,3 +805,15 @@ PWA (localhost / 이후 정적 호스팅)
 - **버전 올릴 때:** `src/Code.gs`, `src/Core.gs`, `src/Index.html`, `pwa/js/config.js` 네 곳.
 - 확인(가짜 서버, 한 번에): 목록 30건·필터·서랍 업로드 2장→완료(30→29)·완료 탭·수정본 서랍·폴더째 올리기 3건 자동 짝→맡기기(29→26)·시트 칸·끌어다 놓기 안내·돌아오면 새로고침·속도 툴팁 7종·지난 목록 표시, 화면 오류 0건. 테스트 60/60.
 - 남은 것: `src/Index.html`(앱 이전의 Apps Script 화면, 705줄)은 그대로 — 쓰는 사람이 없으면 정리 예정.
+
+## 2026-12-31 — 함께 쓰는 상태를 한곳에 (2026.12.31-1)
+
+동작 변경 없음. 여러 파일이 같이 읽고 바꾸던 전역 변수 12개를 `pwa/js/state.js` 의 `S` 하나로 모음.
+
+- `S.current`(할 일 목록) · `S.view`(탭) · `S.designer`(전 chosenDesigner) · `S.bridge` · `S.account` · `S.panel` · `S.picked` · `S.knownFiles` · `S.bulk` · `S.jobs` · `S.doneData` · `S.doneStale`
+- 규칙: 다른 파일의 상태는 읽기만. 바꾸는 곳은 주인 파일 또는 정해진 함수
+  - `setTasks(r)` · `clearTasks()`(디자이너 변경·연결 재설정) · `setDesigner(d)`(이 PC에 기억까지) · `markDoneStale()` · `addJob(job)`(대기열 번호 부여, queue.js)
+- 필터: 탭마다 따로 있던 `filters` 변수(탭을 바꿀 때 갈아 끼움)를 없애고 `activeFilters()` = `filterState[S.view]` 로. 상태가 두 군데 있던 것을 하나로.
+- 한 파일 안에서만 쓰는 값(speedLog, dragDepth, prepChain 등 약 22개)은 그 파일에 그대로 둠.
+- 안 쓰던 `PARALLEL` 상수 삭제 (실제 동시 전송 수는 queue.js 의 FILE_SLOTS).
+- 점검: 남은 맨이름 참조 0건(정규식 검사), 단위 테스트 60/60, 가짜 서버 브라우저 전체 점검(서랍 업로드·완료 탭·수정본 서랍·폴더째 올리기 3건 자동 짝·필터 탭별 분리·시트 칸·끌어다 놓기 안내·디자이너 변경과 재실행 시 기억·돌아오면 새로고침·지난 목록) 화면 오류 0건.

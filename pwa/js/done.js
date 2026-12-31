@@ -2,25 +2,25 @@
  * done.js — 완료 탭
  * 최근 완료 요청 불러오기·검색·행. 행을 누르거나 이미지를 놓으면 수정본 올리기(drawer.js).
  *
- * 화면 파일은 모듈 도구 없이 <script> 순서대로 읽힌다 (index.html). 함수·전역 변수는 파일끼리 공유된다.
+ * 화면 파일은 모듈 도구 없이 <script> 순서대로 읽힌다 (index.html). 함수는 파일끼리 공유되고, 함께 쓰는 상태는 state.js 의 S 에 있다.
  */
 // 최근 doneDays 일(업로드일 기준) 안에 내가 완료한 요청. 처음 탭을 열 때·완료 처리 뒤에만 불러온다.
 var DONE_STEP = 30;
 
-var doneDays = DONE_STEP, doneData = null, doneStale = true;
+var doneDays = DONE_STEP;
 
 function loadDone() {
   $('refresh').disabled = true;
-  return call('apiGetCompleted', doneDays, chosenDesigner)
+  return call('apiGetCompleted', doneDays, S.designer)
     .then(function (d) {
       $('refresh').disabled = false;
-      doneData = d; doneStale = false;
+      S.doneData = d; S.doneStale = false;
       $('doneCount').textContent = d.items.length;
-      if (view === 'done') renderDone(d);
+      if (S.view === 'done') renderDone(d);
     })
     .catch(function (e) {
       $('refresh').disabled = false;
-      if (view === 'done') setState('완료 내역을 불러오지 못했습니다: ' + e.message, true);
+      if (S.view === 'done') setState('완료 내역을 불러오지 못했습니다: ' + e.message, true);
     });
 }
 
@@ -44,8 +44,8 @@ function renderDone(d) {
   h1.appendChild(document.createTextNode('건'));
   var lead = $('lead');
   lead.innerHTML = '';
-  lead.appendChild(el('div', { cls: 'lead' }, [h1, current ? sheetButton(current.sheetUrl) : null,
-    el('span', { cls: 'meta', text: (current ? current.designer + ' 디자이너 · ' : '') + '업로드일 ' + (d.since || '') + ' 이후 · 소요시간 합계 ' + fmtMinutes(mins) + (filterCount() ? ' (필터 기준)' : '') })]));
+  lead.appendChild(el('div', { cls: 'lead' }, [h1, S.current ? sheetButton(S.current.sheetUrl) : null,
+    el('span', { cls: 'meta', text: (S.current ? S.current.designer + ' 디자이너 · ' : '') + '업로드일 ' + (d.since || '') + ' 이후 · 소요시간 합계 ' + fmtMinutes(mins) + (filterCount() ? ' (필터 기준)' : '') })]));
   var fbox = filterCard(d.items, shown.length);
   if (fbox) lead.appendChild(fbox);
 
@@ -106,4 +106,4 @@ function doneRowEl(x) {
   return li;
 }
 
-function doneByKey(key) { return doneData && doneData.items.filter(function (x) { return x.key === key; })[0]; }
+function doneByKey(key) { return S.doneData && S.doneData.items.filter(function (x) { return x.key === key; })[0]; }

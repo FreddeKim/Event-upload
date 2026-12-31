@@ -2,9 +2,12 @@
  * queue.js — 업로드 대기열
  * 뒤에서 올리기: 준비(폴더 확인·생성, 한 번에 하나) → 파일 전송(동시 4장) → 시트 완료 처리. 진행 패널.
  *
- * 화면 파일은 모듈 도구 없이 <script> 순서대로 읽힌다 (index.html). 함수·전역 변수는 파일끼리 공유된다.
+ * 화면 파일은 모듈 도구 없이 <script> 순서대로 읽힌다 (index.html). 함수는 파일끼리 공유되고, 함께 쓰는 상태는 state.js 의 S 에 있다.
  */
-var jobs = [], jobSeq = 0;
+var jobSeq = 0;
+
+/** 대기열에 작업 추가 (번호를 붙여 돌려줌). 대기열은 이 함수로만 늘린다 */
+function addJob(job) { job.id = ++jobSeq; S.jobs.push(job); return job; }
 
 var ACTIVE = { queued: 1, preparing: 1, uploading: 1, completing: 1 };
 
@@ -13,16 +16,16 @@ var ACTIVE = { queued: 1, preparing: 1, uploading: 1, completing: 1 };
  * 방금 끝난 것도 포함 — 시트 기록 직후 목록이 새로 그려지기 전에 같은 요청을 또 여는 일 방지
  */
 function jobFor(key) {
-  for (var i = jobs.length - 1; i >= 0; i--) {
-    var j = jobs[i];
+  for (var i = S.jobs.length - 1; i >= 0; i--) {
+    var j = S.jobs[i];
     if (j.key === key && (j.state !== 'done' || Date.now() - j.doneAt < 60000)) return j;
   }
   return null;
 }
 
-function activeJobs() { return jobs.filter(function (j) { return ACTIVE[j.state]; }); }
+function activeJobs() { return S.jobs.filter(function (j) { return ACTIVE[j.state]; }); }
 
-function unfinishedJobs() { return jobs.filter(function (j) { return j.state !== 'done'; }); }
+function unfinishedJobs() { return S.jobs.filter(function (j) { return j.state !== 'done'; }); }
 
 // 파일 전송 자리: 여러 요청이 동시에 올라가도 전체 동시 전송은 FILE_SLOTS 장까지 (회사 인터넷을 한꺼번에 막지 않게)
 var FILE_SLOTS = 4, usedSlots = 0, slotWaiters = [];
@@ -63,7 +66,7 @@ function runJob(job) {
       ? call('apiPrepareRevision', job.targetId, metas, job.designer)   // 수정본: 완료된 요청 폴더 (서버가 다시 확인)
       : call('apiPrepareUpload', job.key, metas, job.designer);
   }).then(function (prep) {
-    var known = knownFiles[prep.targetId] || {};
+    var known = S.knownFiles[prep.targetId] || {};
     prep.plans.forEach(function (plan, i) {
       var it = todo[i];
       // 서버가 "새 파일"이라 해도, 이번 실행에서 이미 올린 같은 이름이면 그 파일의 새 버전으로 (드라이브 목록 지연 대비)
@@ -110,7 +113,7 @@ function finishJob(job) {
   return call('apiComplete', job.key, job.targetId, job.minutes, job.designer)
     .then(function (r) {
       job.state = 'done'; job.doneAt = Date.now(); job.result = r;
-      doneStale = true;   // 완료 탭은 다음에 열 때 새로 불러옴
+      markDoneStale();
       refreshSoon();      // 할 일 목록에서 빠지도록
       renderQueue();
     })
@@ -171,10 +174,10 @@ function jobRowText(job) {
 
 function renderQueue() {
   var box = $('queue');
-  var list = jobs.filter(function (j) { return j.state !== 'done' || Date.now() - j.doneAt < 60000 || j.keep; });
+  var list = S.jobs.filter(function (j) { return j.state !== 'done' || Date.now() - j.doneAt < 60000 || j.keep; });
   box.hidden = !list.length;
   if (!list.length) return;
-  var act = activeJobs().length, fail = jobs.filter(function (j) { return j.state === 'failed'; }).length;
+  var act = activeJobs().length, fail = S.jobs.filter(function (j) { return j.state === 'failed'; }).length;
   var sum = act ? '올리는 중 ' + act + '건' : fail ? '확인이 필요한 건 ' + fail + '건' : '모두 끝났습니다';
   if (act && fail) sum += ' · 확인 필요 ' + fail + '건';
   $('qSummary').textContent = sum;
@@ -197,7 +200,7 @@ function renderQueue() {
     }
     if (job.state === 'done') {
       var x = el('button', { cls: 'q-x', type: 'button', title: '목록에서 지우기', 'aria-label': '목록에서 지우기', text: '×' });
-      x.addEventListener('click', function () { jobs.splice(jobs.indexOf(job), 1); renderQueue(); });
+      x.addEventListener('click', function () { S.jobs.splice(S.jobs.indexOf(job), 1); renderQueue(); });
       actions.appendChild(x);
     }
     ul.appendChild(el('li', { cls: 'q-item st-' + job.state, style: '--shade:' + SHADE[t.country] }, [
@@ -216,7 +219,7 @@ function renderQueue() {
 }
 
 // 끝난 지 1분 지난 건은 진행 패널에서 저절로 빠짐
-setInterval(function () { if (jobs.some(function (j) { return j.state === 'done'; })) renderQueue(); }, 15000);
+setInterval(function () { if (S.jobs.some(function (j) { return j.state === 'done'; })) renderQueue(); }, 15000);
 
 /** Drive API resumable 업로드: 새 파일은 POST, 덮어쓰기는 PATCH /files/{id} (같은 파일의 새 버전) */
 function uploadOne(it, targetId, token) {

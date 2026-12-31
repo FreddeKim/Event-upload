@@ -2,7 +2,7 @@
  * sheet-pane.js — 협업 시트 칸
  * 오른쪽에 협업 시트를 띄우기·행으로 이동·폭 조절, 요약 줄의 [협업 시트 열기], 행의 [시트 N행].
  *
- * 화면 파일은 모듈 도구 없이 <script> 순서대로 읽힌다 (index.html). 함수·전역 변수는 파일끼리 공유된다.
+ * 화면 파일은 모듈 도구 없이 <script> 순서대로 읽힌다 (index.html). 함수는 파일끼리 공유되고, 함께 쓰는 상태는 state.js 의 S 에 있다.
  */
 /** 협업 시트 열기 — 작업 중 시선이 머무는 요약 줄에 둔다 (상단 구석의 흐린 링크는 잘 안 보였음) */
 function sheetButton(url) {
@@ -25,14 +25,14 @@ var SHEET_W_KEY = 'sheetWidth';
 function sheetIsOpen() { return document.body.classList.contains('sheet-open'); }
 
 function sheetSrc(row) {
-  var q = account.email ? '?authuser=' + encodeURIComponent(account.email) : '';
-  var gid = current && current.sheetGid != null ? current.sheetGid : 0;
-  return current.sheetUrl + q + '#gid=' + gid + (row ? '&range=A' + row : '');
+  var q = S.account.email ? '?authuser=' + encodeURIComponent(S.account.email) : '';
+  var gid = S.current && S.current.sheetGid != null ? S.current.sheetGid : 0;
+  return S.current.sheetUrl + q + '#gid=' + gid + (row ? '&range=A' + row : '');
 }
 
 /** row: 시트 행 번호를 주면 그 행으로 이동 (이미 열려 있으면 다시 불러오지 않고 # 부분만 바꿔 이동) */
 function openSheet(row) {
-  if (!current || !current.sheetUrl || current.sheetUrl === '#') return;
+  if (!S.current || !S.current.sheetUrl || S.current.sheetUrl === '#') return;
   var f = $('spFrame'), src = sheetSrc(row);
   if (!f.getAttribute('src') || row || f.getAttribute('src').split('#')[0] !== src.split('#')[0]) f.setAttribute('src', src);
   $('spTab').href = src;
@@ -84,7 +84,7 @@ function setSheetWidth(px, save) {
 
 /** 행의 [시트 N행] — 오른쪽 시트 칸을 열고 그 행으로 이동 */
 function rowSheetBtn(row) {
-  if (!row || !current || !current.sheetUrl || current.sheetUrl === '#') return null;
+  if (!row || !S.current || !S.current.sheetUrl || S.current.sheetUrl === '#') return null;
   var b = el('button', { cls: 'row-sheet', type: 'button', title: '협업 시트에서 이 요청의 행(' + row + '행) 보기', text: '시트 ' + row + '행' });
   b.addEventListener('click', function (e) { e.stopPropagation(); openSheet(row); });
   return b;

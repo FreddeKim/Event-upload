@@ -2,7 +2,7 @@
  * list.js — 할 일 목록 화면
  * 요약 줄·목록 행·상태 배지·폴더 경로·D-day·탭 전환(showView)·디자이너 선택.
  *
- * 화면 파일은 모듈 도구 없이 <script> 순서대로 읽힌다 (index.html). 함수·전역 변수는 파일끼리 공유된다.
+ * 화면 파일은 모듈 도구 없이 <script> 순서대로 읽힌다 (index.html). 함수는 파일끼리 공유되고, 함께 쓰는 상태는 state.js 의 S 에 있다.
  */
 /**
  * 디자이너 선택: 시트 P열에 있는 이름 중에서. 바꾸면 할 일·완료 목록이 그 사람 기준으로 바뀐다.
@@ -20,9 +20,8 @@ function designerPicker(r) {
   sel.addEventListener('change', function () {
     // 완료 처리 전인 서랍이 있으면 디자이너를 바꾸지 않음 (한 번 막고 안내)
     if (!closePanel()) { sel.value = r.designer; return; }
-    chosenDesigner = sel.value;
-    store('designer', chosenDesigner);
-    current = null; doneData = null; doneStale = true;
+    setDesigner(sel.value);
+    clearTasks();
     $('doneCount').textContent = '';
     load();
   });
@@ -33,7 +32,7 @@ function render(r) {
   renderVersion(r.versions);
   $('who').textContent = r.designer + ' 디자이너';
   $('todoCount').textContent = r.tasks.length;
-  if (view !== 'todo') return; // 완료 탭을 보고 있으면 목록은 그리지 않음 (탭으로 돌아올 때 그림)
+  if (S.view !== 'todo') return; // 완료 탭을 보고 있으면 목록은 그리지 않음 (탭으로 돌아올 때 그림)
 
   var shown = visibleTasks(r.tasks);
 
@@ -114,17 +113,16 @@ function rowEl(t) {
 }
 
 function showView(v) {
-  if (view === v) return;
-  view = v;
-  filters = filterState[v];
+  if (S.view === v) return;
+  S.view = v;
   $('tabTodo').setAttribute('aria-selected', String(v === 'todo'));
   $('tabDone').setAttribute('aria-selected', String(v === 'done'));
   cancelPick();
   if (v === 'done') {
-    if (doneStale || !doneData) { $('lead').innerHTML = ''; setState('완료 내역을 불러오는 중…'); loadDone(); }
-    else renderDone(doneData);
-  } else if (current) {
-    render(current);
+    if (S.doneStale || !S.doneData) { $('lead').innerHTML = ''; setState('완료 내역을 불러오는 중…'); loadDone(); }
+    else renderDone(S.doneData);
+  } else if (S.current) {
+    render(S.current);
   }
 }
 
@@ -168,6 +166,6 @@ function pathCell(res, tag, compact) {
 
 function markActive() {
   Array.prototype.forEach.call(document.querySelectorAll('.req'), function (li) {
-    li.classList.toggle('active', !!panel && li.getAttribute('data-key') === panel.task.key);
+    li.classList.toggle('active', !!S.panel && li.getAttribute('data-key') === S.panel.task.key);
   });
 }
