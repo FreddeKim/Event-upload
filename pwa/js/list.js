@@ -41,13 +41,13 @@ function render(r) {
   var h1 = el('h1');
   h1.appendChild(document.createTextNode(r.tasks.length ? '남은 요청 ' : '남은 요청이 없습니다'));
   if (r.tasks.length) { h1.appendChild(el('b', { text: String(r.tasks.length) })); h1.appendChild(document.createTextNode('건')); }
-  var bulkBtn = r.tasks.length ? el('button', { cls: 'bulk-btn', type: 'button', title: '지점 폴더 여러 개를 한 번에 — 폴더 이름으로 요청을 찾아 짝짓습니다 (폴더를 목록에 끌어다 놓아도 됩니다)', text: '폴더째 올리기' }) : null;
+  var bulkBtn = r.tasks.length ? el('button', { cls: 'bulk-btn', type: 'button', title: '지점 폴더 여러 개를 한 번에 — 폴더 이름으로 요청을 찾아 짝짓습니다 (폴더나 ZIP을 목록에 끌어다 놓아도 됩니다)', text: '폴더째 올리기' }) : null;
   if (bulkBtn) bulkBtn.addEventListener('click', function () { if (ensureFresh() && ensureWritable()) $('dirInput').click(); });
   var head = el('div', { cls: 'lead' }, [h1, designerPicker(r), sheetButton(r.sheetUrl), bulkBtn,
     r.stale
       ? el('span', { cls: 'stale' + (r.loadError ? ' err' : ''), text: r.loadError
           ? '지난 목록(' + staleTime(r.staleAt) + ' 기준)입니다 · 새로 불러오지 못했습니다: ' + r.loadError
-          : '지난 목록(' + staleTime(r.staleAt) + ' 기준) · 최신 목록 불러오는 중…' })
+          : '지난 목록(' + staleTime(r.staleAt) + ' 기준) · ' + (r.slow ? '시트 응답이 늦습니다. 도착하면 바꿉니다' : '최신 목록 불러오는 중…') })
       : el('span', { cls: 'meta', text: '제외: 완료 ' + ex.done + ', 홈페이지 ' + ex.homepage + ', 다른 디자이너 ' + ex.otherDesigner + ' (' + r.loadedAt + ' 기준)' })]);
   document.body.classList.toggle('is-stale', !!r.stale);
   var lead = $('lead');

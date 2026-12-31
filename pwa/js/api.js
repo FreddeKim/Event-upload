@@ -40,7 +40,7 @@ function renderSpeed() {
     if (k === 'apiGetTasks' && lastServerTiming) {
       var tm = lastServerTiming;
       line += '\n   └ 마지막 서버 ' + sec(tm.totalMs) + ': 시트 ' + sec(tm.sheetMs) + ' · ' + tm.rows + '행, 드라이브 폴더 조회 ' +
-        tm.listCalls + '회 ' + sec(tm.driveMs) + ', 캐시 ' + tm.listCacheHits + '회' + (tm.driveApi ? '' : ', 느린 방식');
+        tm.listCalls + '회 ' + sec(tm.driveMs) + ', 캐시 ' + tm.listCacheHits + '회' + (tm.driveApi && tm.sheetsApi !== false ? '' : ', 느린 방식');
     }
     lines.push(line);
   });

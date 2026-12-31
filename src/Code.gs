@@ -3,7 +3,7 @@
  * 시트/드라이브 접근은 여기서만 하고, 해석 로직은 Core.gs 에 맡긴다.
  */
 // 배포 버전 — Core.gs 의 VERSION, Index.html 의 CLIENT_VERSION 과 항상 같게
-var CODE_VERSION = '2026.12.31-2';
+var CODE_VERSION = '2026.12.31-3';
 
 function doGet(e) {
   // PWA 연결 다리: 웹앱URL?bridge=1 — PWA 화면 안에 숨은 iframe 으로 뜬다
@@ -39,11 +39,24 @@ function assertWritable_(cfg) {
   if (CORE.isReadOnly(cfg, CONFIG_DEFAULTS)) throw new Error('읽기 전용 상태입니다 — 올리기와 시트 기록이 막혀 있습니다.');
 }
 
-/** 시트 탭 + 전체 값 */
+/**
+ * 시트 탭의 값 (화면에 보이는 글자 그대로, 1행부터 · 최대 Z열) + 탭 번호(gid)
+ * Sheets API(고급 서비스)로 읽는다. SpreadsheetApp 은 수식이 많은 회사 시트에서 5.8초~12분까지 걸렸다.
+ * 고급 서비스가 꺼져 있을 때만 예전 방식.
+ */
 function readSheet_(cfg) {
-  var sheet = SpreadsheetApp.openById(cfg.SHEET_ID).getSheetByName(cfg.SHEET_TAB);
-  if (!sheet) throw new Error('시트 탭을 찾을 수 없습니다: ' + cfg.SHEET_TAB);
-  return { sheet: sheet, values: sheet.getDataRange().getDisplayValues() };
+  if (typeof Sheets === 'undefined') {
+    var sheet = SpreadsheetApp.openById(cfg.SHEET_ID).getSheetByName(cfg.SHEET_TAB);
+    if (!sheet) throw new Error('시트 탭을 찾을 수 없습니다: ' + cfg.SHEET_TAB);
+    return { gid: sheet.getSheetId(), values: sheet.getDataRange().getDisplayValues() };
+  }
+  var meta = Sheets.Spreadsheets.get(cfg.SHEET_ID, { fields: 'sheets.properties(sheetId,title,gridProperties.columnCount)' });
+  var tab = (meta.sheets || []).filter(function (s) { return s.properties.title === cfg.SHEET_TAB; })[0];
+  if (!tab) throw new Error('시트 탭을 찾을 수 없습니다: ' + cfg.SHEET_TAB);
+  var width = Math.min(tab.properties.gridProperties.columnCount, 26);
+  var range = "'" + cfg.SHEET_TAB.replace(/'/g, "''") + "'!A:" + String.fromCharCode(64 + width);
+  var res = Sheets.Spreadsheets.Values.get(cfg.SHEET_ID, range, { valueRenderOption: 'FORMATTED_VALUE', majorDimension: 'ROWS' });
+  return { gid: tab.properties.sheetId || 0, values: CORE.padRows(res.values, width) };
 }
 
 /**
@@ -73,13 +86,13 @@ function apiGetTasks(designer) {
   });
   // 속도 측정 (화면의 버전 표시에 마우스를 올리면 보임)
   result.timing = { sheetMs: t1 - t0, rows: values.length, driveMs: listChildren.stats.ms, listCalls: listChildren.stats.calls,
-    listCacheHits: listChildren.stats.cacheHits, totalMs: Date.now() - t0, driveApi: typeof Drive !== 'undefined' };
+    listCacheHits: listChildren.stats.cacheHits, totalMs: Date.now() - t0, driveApi: typeof Drive !== 'undefined', sheetsApi: typeof Sheets !== 'undefined' };
   result.versions = { code: CODE_VERSION, core: CORE.VERSION || null };
   result.designer = who;
   result.readOnly = CORE.isReadOnly(cfg, CONFIG_DEFAULTS); // 화면에서도 올리기를 막고 안내
   result.designers = CORE.listDesigners(values); // 디자이너 선택 목록
   result.sheetUrl = 'https://docs.google.com/spreadsheets/d/' + cfg.SHEET_ID + '/edit';
-  result.sheetGid = read.sheet.getSheetId(); // 앱 안 시트 칸을 '글로벌입력' 탭으로 바로 열기
+  result.sheetGid = read.gid; // 앱 안 시트 칸을 '글로벌입력' 탭으로 바로 열기
   result.loadedAt = Utilities.formatDate(new Date(), 'Asia/Seoul', 'HH:mm:ss');
   return result;
 }
@@ -203,13 +216,13 @@ function apiComplete(key, folderId, minutes, designer) {
   lock.waitLock(30000);
   try {
     var sheet = SpreadsheetApp.openById(cfg.SHEET_ID).getSheetByName(cfg.SHEET_TAB);
-    var values = sheet.getDataRange().getDisplayValues();
+    var values = readSheet_(cfg).values;
     var plan = CORE.planCompletion(values, key, designerFor_(cfg, values, designer), folderUrl, minutes);
     plan.writes.forEach(function (w) { sheet.getRange(w.row, w.col).setValue(w.value); });
     SpreadsheetApp.flush();
 
     // 기입 직후 다시 읽어 검증 — 그 사이 누가 정렬했다면 행 번호가 어긋날 수 있다
-    var after = sheet.getDataRange().getDisplayValues();
+    var after = readSheet_(cfg).values;
     var check = CORE.verifyCompletion(values, after, key, folderUrl);
     if (!check.ok) {
       throw new Error('기록 후 확인에 실패했습니다 (기입 중 시트 정렬·수정 가능성). ' +

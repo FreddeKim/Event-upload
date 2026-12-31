@@ -13,6 +13,7 @@ function setState(msg, isError) {
 }
 
 var loadSeq = 0, lastLoadAt = 0;
+var SLOW_MS = 30000; // 이만큼 기다려도 답이 없으면 안내하고 새로고침 버튼을 풀어 줌
 
 // ── 입력 중이면 다시 그리기 미루기: 새 목록이 와도 소요시간·검색 입력이나 폴더째 올리기 표를 날리지 않는다 ──
 var pendingRender = false;
@@ -54,8 +55,18 @@ function load() {
   if (!S.current) setState('협업 시트와 드라이브 폴더를 확인하는 중…');
   else if (S.current.stale) render(S.current);           // "새로 불러오는 중" 표시
   var seq = ++loadSeq, t0 = Date.now();
+  if (S.current) S.current.slow = false;
+  // 시트가 늦으면 보던 목록을 그대로 두고 알린다. 요청은 끊지 않으므로 늦게라도 오면 그때 바꿔 끼움
+  var slow = setTimeout(function () {
+    if (seq !== loadSeq) return;
+    $('refresh').disabled = false; lastLoadAt = Date.now();
+    if (!S.current) { if (S.view === 'todo') setState('시트 응답이 늦습니다. 도착하면 바로 보여 드립니다. 오래 걸리면 새로고침해 주세요.'); }
+    else if (S.current.stale) { S.current.slow = true; renderWhenFree(); }
+    else toast('시트 응답이 늦습니다. 지금 목록을 그대로 두고, 도착하면 바꿉니다.');
+  }, SLOW_MS);
   return call('apiGetTasks', S.designer)
     .then(function (r) {
+      clearTimeout(slow);
       if (seq !== loadSeq) return;                      // 더 나중에 부른 요청이 있으면 그 결과를 씀
       $('refresh').disabled = false; setTasks(r); lastLoadAt = Date.now();
       showTiming(r.timing, Date.now() - t0);
@@ -64,6 +75,7 @@ function load() {
       renderWhenFree();
     })
     .catch(function (e) {
+      clearTimeout(slow);
       if (seq !== loadSeq) return;
       $('refresh').disabled = false;
       if (S.current && S.current.stale) { S.current.loadError = e.message; render(S.current); return; } // 지난 목록은 그대로 두고 알림

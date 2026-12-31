@@ -10,7 +10,7 @@
  */
 var CORE = (function () {
   // 배포 버전 — Code.gs 의 CODE_VERSION, Index.html 의 CLIENT_VERSION 과 항상 같게 (tests/version.test.js 가 검사)
-  var VERSION = '2026.12.31-2';
+  var VERSION = '2026.12.31-3';
 
   var COUNTRY_BY_ACCOUNT = {
     drevers_jp: '일본',
@@ -519,8 +519,18 @@ var CORE = (function () {
     return !testSheet && flag !== 'off';
   }
 
+  /** Sheets API 는 행 끝의 빈 칸을 빼고 준다 → 모든 행을 같은 너비의 글자로 맞춤 (빈 행도 유지해 행 번호가 그대로) */
+  function padRows(rows, width) {
+    return (rows || []).map(function (row) {
+      var out = [];
+      for (var i = 0; i < width; i++) out.push(row[i] == null ? '' : String(row[i]));
+      return out;
+    });
+  }
+
   return {
     VERSION: VERSION,
+    padRows: padRows,
     isReadOnly: isReadOnly,
     EVENT_TYPES: EVENT_TYPES,
     buildCompletedList: buildCompletedList,

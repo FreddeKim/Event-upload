@@ -111,6 +111,7 @@ pwa/
   probe.html       연결 시험 화면
   bridge-client.js 연결 다리 클라이언트 (bridge.call('apiXxx'))
   bulk.js          폴더째 올리기 — 로컬 폴더 경로 → 요청 짝짓기 (순수 로직, tests/bulk.test.js)
+  unzip.js         ZIP 을 브라우저 안에서 풀어 폴더처럼 펼치기 (순수 로직, tests/unzip.test.js)
   manifest.webmanifest · sw.js · icon-*.png   설치형 앱 구성
   serve.js         로컬 시험용 정적 서버 (http://localhost:8770)
 docs/

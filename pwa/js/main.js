@@ -60,7 +60,7 @@ $('fileInput').addEventListener('change', function () { addFiles(this.files); th
 $('dirInput').addEventListener('change', function () {
   var list = Array.prototype.map.call(this.files, function (f) { return { file: f, path: f.webkitRelativePath || f.name }; });
   this.value = '';
-  if (list.length) openBulk(list);
+  if (list.length) withUnzipped(list, function (all) { openBulk(all); });
 });
 
 $('bulkClose').addEventListener('click', closeBulk);

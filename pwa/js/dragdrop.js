@@ -52,11 +52,11 @@ function dropGuide(row, e) {
     } else {
       var t = taskByKey(key);
       title = '이 요청 하나에 담기';
-      sub = [t ? taskLabel(t) : '', '폴더|안에 인쇄용·리사이징이 함께 있으면 같은 지점·차수 요청에 나눠 담기'];
+      sub = [t ? taskLabel(t) : '', '폴더·ZIP|안에 인쇄용·리사이징이 함께 있으면 같은 지점·차수 요청에 나눠 담기'];
     }
   } else if (mode === 'free') {
     title = '여기에 놓으세요';
-    sub = ['폴더|폴더·파일 이름으로 요청을 찾아 한 번에 짝짓기 (인쇄용·리사이징 함께)',
+    sub = ['폴더·ZIP|폴더·파일 이름으로 요청을 찾아 한 번에 짝짓기 (인쇄용·리사이징 함께)',
       S.panel ? '이미지|지금 열린 요청에 추가' : '이미지|어느 요청에 올릴지 고르기'];
   }
   var k = mode + '|' + title + '|' + String(sub);
@@ -93,19 +93,19 @@ window.addEventListener('drop', function (e) {
   // (항목 목록은 drop 이벤트 안에서만 읽을 수 있어 여기서 바로 꺼내 둔다)
   var entries = Array.prototype.map.call(e.dataTransfer.items || [], function (it) { return it.webkitGetAsEntry ? it.webkitGetAsEntry() : null; })
     .filter(Boolean);
-  if (entries.some(function (en) { return en.isDirectory; })) {
+  if (entries.some(function (en) { return en.isDirectory || UNZIP.isZip(en.name); })) { // ZIP = 폴더와 똑같이
     var rowKey = row && row.getAttribute('data-key'), isDone = row && row.classList.contains('drow');
-    readEntries(entries).then(function (list) {
+    readEntries(entries).then(function (raw) { withUnzipped(raw, function (list) {
       if (!rowKey) { if (S.view === 'done') showView('todo'); openBulk(list); return; }
       var imgs = list.map(function (x) { return x.file; }).filter(function (f) { return ALLOWED.test(f.name); });
-      if (!imgs.length) { toast('놓은 폴더에 JPG·PNG 이미지가 없습니다.'); return; }
+      if (!imgs.length) { toast('놓은 폴더나 ZIP에 JPG·PNG 이미지가 없습니다.'); return; }
       if (isDone) { var x = doneByKey(rowKey); if (x) openRevision(x, imgs); return; }
       var t = taskByKey(rowKey);
       if (!t) return;
       // 폴더 안에 인쇄용·리사이징이 함께 있으면 같은 지점·차수의 두 요청으로 나눠 확인 표, 아니면 이 요청 서랍
       if (!jobFor(t.key) && openBulk(list, t)) return;
       cancelPick(); openPanel(t, imgs);
-    });
+    }); });
     return;
   }
   if (S.bulk) return; // 확인 표가 열려 있는 동안 낱장은 받지 않음

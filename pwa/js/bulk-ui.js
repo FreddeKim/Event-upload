@@ -32,6 +32,15 @@ function readEntries(entries) {
   return Promise.all(entries.map(function (en) { return walk(en, ''); })).then(function () { return out; });
 }
 
+/** 목록 속 ZIP 을 풀어 폴더처럼 펼친 뒤 then(list). 막힌 상태(지난 목록·읽기 전용)면 풀기 전에 멈춘다 */
+function withUnzipped(list, then) {
+  if (!list.some(function (x) { return UNZIP.isZip(x.file.name); })) { then(list); return; }
+  if (!ensureFresh() || !ensureWritable()) return;
+  toast('ZIP을 푸는 중입니다…');
+  UNZIP.expand(list).then(function (all) { $('toast').hidden = true; then(all); },
+    function (e) { toast('ZIP을 풀지 못했습니다: ' + e.message); });
+}
+
 function bulkTasks() {
   return ((S.current && S.current.tasks) || []).filter(function (t) { return !jobFor(t.key); });
 }
@@ -62,7 +71,7 @@ function openBulk(entries, row) {
     r = BULK.groupEntries(entries, bulkTasks());
   }
   cancelPick();
-  if (!r.groups.length) { toast('놓은 폴더에 JPG·PNG 이미지가 없습니다.'); return true; }
+  if (!r.groups.length) { toast('놓은 폴더나 ZIP에 JPG·PNG 이미지가 없습니다.'); return true; }
   r.groups.forEach(function (g) { g.on = g.auto = !!g.key; g.minutes = ''; });
   r.title = title;
   S.bulk = r;
